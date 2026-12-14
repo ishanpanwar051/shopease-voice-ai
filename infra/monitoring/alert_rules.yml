@@ -1,0 +1,37 @@
+groups:
+  - name: shopease_enterprise_alerts
+    rules:
+      - alert: ShopEaseHighErrorRate
+        expr: |
+          (sum(rate(shopease_http_requests_total{status_code=~"5.."}[5m]))
+          / clamp_min(sum(rate(shopease_http_requests_total[5m])), 1)) > 0.02
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ShopEase HTTP 5xx error rate exceeded 2%"
+
+      - alert: ShopEaseHighAPILatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(shopease_http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ShopEase API P95 latency exceeded 500ms"
+
+      - alert: ShopEaseLLMProviderFailures
+        expr: increase(shopease_llm_requests_total{outcome="failure"}[5m]) > 10
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ShopEase LLM provider error spike detected"
+
+      - alert: ShopEaseVoicePipelineFailures
+        expr: increase(shopease_voice_failures_total[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ShopEase STT/TTS voice pipeline failures rising"

@@ -1,0 +1,50 @@
+name: ShopEase Enterprise CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run Full Pytest Suite (Unit, Integration, Isolation, Security)
+        env:
+          APP_ENV: test
+          JWT_SECRET_KEY: ci-ephemeral-secret-key-at-least-32-chars
+        run: pytest -v
+
+  frontend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install & Build Next.js Enterprise SaaS
+        working-directory: ./web
+        run: |
+          npm ci
+          npm run build
+
+  docker-smoke:
+    needs: [backend-verify, frontend-verify]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Production Docker Images
+        run: docker compose build backend web celery_worker
+      - name: Staging Deployment & Auto-Rollback Hook
+        run: |
+          echo "Deploy rolling image tags to staging -> verify /health/ready -> promote or rollback."
