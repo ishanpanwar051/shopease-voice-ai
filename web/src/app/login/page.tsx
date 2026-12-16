@@ -64,19 +64,19 @@ export default function LoginPage() {
           </Link>
 
           <h2 className="mt-14 text-3xl font-semibold leading-snug tracking-tight">
-            Enterprise voice operations for online commerce.
+            Always-on phone support for growing stores.
           </h2>
           <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--ink-muted)]">
-            Manage live AI conversations, order tracking, supervisor refund approvals, and real-time
-            telemetry inside your isolated workspace.
+            Manage inbound customer conversations, shipment lookups, manager refund approvals, and
+            team escalations inside your store workspace.
           </p>
         </div>
 
         <div className="space-y-4">
           <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
             <div className="flex items-center justify-between text-[var(--ink-muted)]">
-              <span className="font-mono">CA_DEMO_1001 · hi-IN</span>
-              <span className="font-medium text-emerald-600 dark:text-emerald-400">Resolved · 84s</span>
+              <span>Order Status Call · Hindi</span>
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">Resolved · 42s</span>
             </div>
             <p className="mt-2 leading-relaxed text-[var(--ink)]">
               &ldquo;Aapka order ORD-1001 BlueDart Express ke Delhi NCR Hub par transit mein hai.&rdquo;
@@ -84,7 +84,7 @@ export default function LoginPage() {
           </div>
           <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
             <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-            Argon2id · HttpOnly Cookies · CSRF Protection · 7-Role RBAC
+            Encrypted workspace sessions · Two-factor ready · Team permissions
           </div>
         </div>
       </aside>
@@ -115,8 +115,8 @@ export default function LoginPage() {
           </h1>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
             {mfaRequired
-              ? "Enter the 6-digit TOTP code from your authenticator app."
-              : "Protected by HttpOnly cookie sessions and CSRF token rotation."}
+              ? "Enter the 6-digit code from your authenticator app."
+              : "Access your store dashboard, call logs, and support queue."}
           </p>
 
           {error && (

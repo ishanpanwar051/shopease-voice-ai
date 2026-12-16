@@ -159,7 +159,7 @@ export default function SettingsPage() {
         <Card>
           <div className="mb-4 flex items-center gap-2">
             <Settings className="h-5 w-5 text-[var(--accent)]" />
-            <h3 className="text-base font-semibold">Business Profile & RBAC</h3>
+            <h3 className="text-base font-semibold">Workspace Profile & Access</h3>
           </div>
           <form onSubmit={handleSave} className="space-y-3">
             <div>
@@ -179,7 +179,7 @@ export default function SettingsPage() {
                 <Button type="button" variant="outline">AI Greetings & Hours</Button>
               </Link>
               <Link href="/team">
-                <Button type="button" variant="outline">Team & RBAC</Button>
+                <Button type="button" variant="outline">Team & Permissions</Button>
               </Link>
             </div>
           </form>

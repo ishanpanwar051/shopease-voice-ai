@@ -90,7 +90,7 @@ export default function TeamPage() {
 
   return (
     <SaaSShell
-      title="Team & RBAC Management"
+      title="Team & Permissions"
       subtitle="Invite human support specialists, manage admin/agent roles, and control handoff availability."
     >
       <div className="mb-5 flex justify-end">

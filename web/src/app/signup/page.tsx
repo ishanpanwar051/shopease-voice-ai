@@ -49,17 +49,17 @@ export default function SignupPage() {
             <span className="text-sm font-semibold tracking-tight">ShopEase</span>
           </Link>
           <h2 className="mt-14 text-3xl font-semibold leading-snug tracking-tight">
-            Launch an isolated AI voice support workspace in seconds.
+            Launch your store&apos;s AI voice support desk in minutes.
           </h2>
           <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--ink-muted)]">
-            Includes isolated customer records, order APIs, RAG document storage, team RBAC
+            Includes dedicated customer profiles, order &amp; shipment tracking, policy docs, team
             permissions, and live analytics.
           </p>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-          Strict Tenant Isolation · Usage Metering · Audit Trail
+          Private store workspaces · Usage tracking · Activity audit log
         </div>
       </aside>
 
@@ -81,7 +81,7 @@ export default function SignupPage() {
         <div className="mx-auto w-full max-w-sm rounded-lg border border-[var(--border)] bg-[var(--surface)] p-7 shadow-sm">
           <h1 className="text-xl font-semibold tracking-tight">Create business workspace</h1>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">
-            Provisioned immediately with owner permissions and dedicated tenant scope.
+            Set up your store owner account to begin handling support calls.
           </p>
 
           {error && (
@@ -138,7 +138,7 @@ export default function SignupPage() {
               />
             </div>
             <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-              {loading ? "Provisioning workspace..." : "Create workspace"}
+              {loading ? "Creating workspace..." : "Create workspace"}
             </Button>
           </form>
 

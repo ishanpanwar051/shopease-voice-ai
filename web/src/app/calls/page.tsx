@@ -77,7 +77,7 @@ export default function CallsHistoryPage() {
       ) : calls.length === 0 ? (
         <EmptyState
           title="No recorded calls yet"
-          description="Incoming Twilio calls or simulator runs appear here with transcripts and AI summaries."
+          description="Inbound calls, outbound campaigns, and test runs appear here with transcripts and AI summaries."
         />
       ) : (
         <Card className="overflow-x-auto p-0">

@@ -126,7 +126,7 @@ export default function KnowledgeBasePage() {
       setSearchBackend(res.backend);
       setHits(res.hits);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "RAG search failed.");
+      setError(err instanceof Error ? err.message : "Policy search failed.");
     }
   }
 
@@ -141,12 +141,12 @@ export default function KnowledgeBasePage() {
 
   return (
     <SaaSShell
-      title="Knowledge Base & RAG"
-      subtitle="Upload PDFs, shipping policies, FAQs, and manuals indexed for citation-backed AI answers."
+      title="Help Center & Policy Docs"
+      subtitle="Upload PDFs, shipping policies, FAQs, and manuals used by your AI agent for verified answers."
     >
       <div className="mb-4 flex items-center justify-between">
         <Badge tone={qdrantConfigured ? "green" : "amber"}>
-          Vector Backend: {qdrantConfigured ? "Qdrant Connected" : "Local Hybrid RAG Fallback"}
+          Search Index: {qdrantConfigured ? "Smart Policy Index Active" : "Built-in Policy Search"}
         </Badge>
       </div>
 
@@ -213,7 +213,7 @@ export default function KnowledgeBasePage() {
         </Card>
 
         <Card>
-          <h3 className="mb-3 text-base font-semibold">Test RAG Retrieval</h3>
+          <h3 className="mb-3 text-base font-semibold">Test Policy Lookup</h3>
           <form onSubmit={handleSearch} className="flex gap-2">
             <Input
               placeholder="Ask a policy question (e.g. damaged return window)..."
@@ -247,7 +247,7 @@ export default function KnowledgeBasePage() {
       {loading ? (
         <Card className="py-10 text-center text-sm text-[var(--ink-muted)]">Loading documents...</Card>
       ) : docs.length === 0 ? (
-        <EmptyState title="No Knowledge Documents" description="Upload policies or FAQs for RAG answers." />
+        <EmptyState title="No Policy Documents" description="Upload store policies or FAQs so your AI agent can answer accurately." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {docs.map((d) => (
@@ -264,7 +264,7 @@ export default function KnowledgeBasePage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge tone={d.vector_indexed ? "green" : "neutral"}>
-                    {d.vector_indexed ? "Qdrant" : "Local DB"}
+                    {d.vector_indexed ? "Indexed" : "Active"}
                   </Badge>
                   <Button variant="ghost" className="p-1.5 text-red-600" onClick={() => handleDelete(d.id)}>
                     <Trash2 className="h-4 w-4" />

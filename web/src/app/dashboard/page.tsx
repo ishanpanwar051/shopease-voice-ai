@@ -209,7 +209,7 @@ export default function DashboardPage() {
                       <div>
                         <div className="text-xs font-semibold">Pending Refund Approvals</div>
                         <div className="text-xs text-[var(--ink-muted)]">
-                          {data.pending_refunds} awaiting HITL review
+                          {data.pending_refunds} awaiting manager approval
                         </div>
                       </div>
                     </div>

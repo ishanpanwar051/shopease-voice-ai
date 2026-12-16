@@ -11,60 +11,78 @@ const CALL_DEMOS = [
   {
     id: "tracking",
     label: "Order Tracking (Hindi)",
-    callSid: "CA_DEMO_1001",
-    agent: "delivery_agent",
-    latency: "840ms",
-    status: "AI Resolved",
-    tool: "track_shipment(order='ORD-1001')",
-    toolOut: "BlueDart Express · Delhi NCR Hub · In transit (ETA +2d)",
+    callRef: "Inbound Call · Hindi",
+    specialist: "Delivery Specialist",
+    duration: "42s",
+    status: "Resolved Automatically",
+    actionTitle: "Checked Shipment #BD-99881122",
+    actionDetail: "In transit at BlueDart Delhi NCR Hub · Est. delivery in 2 days",
     customer: "Namaste, mera order ORD-1001 abhi kahan pahuncha hai?",
     assistant:
       "Namaste Rahul ji. Aapka order ORD-1001 abhi BlueDart Express ke Delhi NCR Hub par hai aur 2 dino mein deliver ho jayega.",
   },
   {
     id: "refund",
-    label: "Supervisor Refund",
-    callSid: "CA_DEMO_1002",
-    agent: "refund_agent",
-    latency: "920ms",
-    status: "HITL Escalation",
-    tool: "check_return_eligibility(order='ORD-1002')",
-    toolOut: "Eligible (2d since delivery) · Rs. 3,499 > Rs. 2,000 cap",
+    label: "Return & Refund",
+    callRef: "Inbound Call · English",
+    specialist: "Returns Specialist",
+    duration: "68s",
+    status: "Sent for Manager Approval",
+    actionTitle: "Checked Return Eligibility · Order ORD-1002",
+    actionDetail: "Within 7-day return window · Rs. 3,499 queued for manager sign-off",
     customer: "I received smartwatch ORD-1002 with a strap defect and need a refund.",
     assistant:
-      "ORD-1002 is within our 7-day return window. Because Rs. 3,499 exceeds our instant approval cap, I have queued this for supervisor review.",
+      "ORD-1002 is within our 7-day return window. Because Rs. 3,499 exceeds instant approval limits, I have queued this for quick manager sign-off.",
   },
   {
     id: "product",
-    label: "Product Evidence",
-    callSid: "CA_DEMO_1006",
-    agent: "product_info",
-    latency: "760ms",
-    status: "Grounded Answer",
-    tool: "get_product_reviews(sku='SHP-AUD-101')",
-    toolOut: "4.5/5 avg (verified buyers) · 1 Yr Warranty",
-    customer: "Are SonicPods Pro earbuds good quality for metro commute?",
+    label: "Product Quality",
+    callRef: "Inbound Call · English",
+    specialist: "Catalog Specialist",
+    duration: "38s",
+    status: "Resolved Automatically",
+    actionTitle: "Checked Product Specs & Verified Reviews",
+    actionDetail: "SonicPods Pro · 4.5/5 verified rating · 1-year warranty",
+    customer: "Are SonicPods Pro earbuds good quality for daily metro calls?",
     assistant:
-      "SonicPods Pro hold a 4.5/5 rating with 1-year warranty. Verified buyers highlight strong ANC and 4-day battery life.",
+      "SonicPods Pro hold a 4.5/5 rating with a 1-year warranty. Verified buyers highlight strong noise cancellation and 4-day battery backup.",
   },
 ];
 
 const CAPABILITIES = [
   {
-    title: "Twilio + Deepgram + ElevenLabs",
-    desc: "Sub-second bilingual Hindi and English speech streaming with interruption handling and LiveKit WebRTC support.",
+    title: "Natural Hindi & English Voice",
+    desc: "Answers calls on the first ring in conversational Hindi, Hinglish, or English with smooth interruption handling.",
   },
   {
-    title: "7-Agent LangGraph Workflow",
-    desc: "Dedicated Supervisor routes calls to Order, Shipment, Product, Returns, Support, or Human Escalation.",
+    title: "Live Order & Courier Updates",
+    desc: "Reads real shipment scans, courier hubs, and delivery slots before replying—so shoppers only get verified dates.",
   },
   {
-    title: "Strict Policy & DB Grounding",
-    desc: "Every tracking update, delivery ETA, and review citation queries live store APIs and indexed KB documents.",
+    title: "Policy-Safe Returns & Approvals",
+    desc: "Applies your exact return-window rules automatically and routes high-value refunds to a manager before any payout.",
   },
   {
-    title: "Enterprise Multi-Tenancy",
-    desc: "HttpOnly cookies, CSRF protection, Argon2id hashing, 7-role RBAC, read replicas, and Prometheus metrics.",
+    title: "Warm Team Handoff",
+    desc: "Transfers complex issues straight to your support team with a full transcript, sentiment score, and open ticket.",
+  },
+];
+
+const LAUNCH_STEPS = [
+  {
+    step: "01",
+    title: "Connect your store catalog & policies",
+    desc: "Sync products, orders, shipping rules, and return FAQs into your workspace in minutes.",
+  },
+  {
+    step: "02",
+    title: "Set brand tone & approval thresholds",
+    desc: "Customize English/Hindi greetings, business calling hours, and supervisor refund limits.",
+  },
+  {
+    step: "03",
+    title: "Handle inbound & follow-up calls 24/7",
+    desc: "Automate order tracking, delivery alerts, and review answers without putting callers on hold.",
   },
 ];
 
@@ -76,10 +94,19 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <div className="flex items-center gap-2.5">
-            <BrandMark />
-            <span className="text-sm font-semibold tracking-tight">ShopEase</span>
-            <Badge tone="neutral">Enterprise Voice SaaS</Badge>
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2.5">
+              <BrandMark />
+              <span className="text-sm font-semibold tracking-tight">ShopEase</span>
+            </div>
+            <nav className="hidden items-center gap-5 text-xs font-medium text-[var(--ink-muted)] sm:flex">
+              <a href="#capabilities" className="hover:text-[var(--ink)]">
+                Capabilities
+              </a>
+              <a href="#workflow" className="hover:text-[var(--ink)]">
+                How it works
+              </a>
+            </nav>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -98,7 +125,7 @@ export default function LandingPage() {
             </Link>
             <Link href="/signup">
               <Button variant="primary" className="text-xs">
-                Get started
+                Start free
               </Button>
             </Link>
           </div>
@@ -108,20 +135,20 @@ export default function LandingPage() {
       <main className="mx-auto max-w-6xl px-6 pb-20 pt-14 lg:pt-20">
         <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-6">
-            <Badge tone="blue">Built for E-Commerce Support Teams</Badge>
+            <Badge tone="blue">AI Voice Support for Online Stores</Badge>
             <h1 className="mt-4 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-              Autonomous voice support grounded in live store data.
+              Resolve customer support calls automatically — in Hindi &amp; English.
             </h1>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-[var(--ink-muted)]">
-              Connect your online store to handle inbound and outbound customer calls in Hindi and
-              English. Resolve order tracking, returns, and product queries automatically—with
-              supervisor approvals built in.
+              ShopEase answers inbound and follow-up calls on the first ring. It checks live orders,
+              courier hubs, and return policies so shoppers get fast, accurate answers without hold
+              music.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link href="/signup">
                 <Button variant="primary" className="px-5 py-2.5">
-                  Create business workspace
+                  Create free workspace
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
@@ -132,12 +159,15 @@ export default function LandingPage() {
               </Link>
             </div>
 
-            <div className="mt-8 grid gap-2 text-xs text-[var(--ink-muted)] sm:grid-cols-2">
+            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs text-[var(--ink-muted)]">
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Real DB &amp; courier API calls
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> 24/7 instant pickup
               </span>
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Isolated multi-tenant workspaces
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Grounded in store data
+              </span>
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Built-in manager approvals
               </span>
             </div>
           </div>
@@ -145,7 +175,7 @@ export default function LandingPage() {
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3">
-                <span className="text-xs font-semibold">Interactive Call Trace</span>
+                <span className="text-xs font-semibold">Live Call Experience</span>
                 <div className="flex flex-wrap gap-1">
                   {CALL_DEMOS.map((demo) => (
                     <button
@@ -166,11 +196,12 @@ export default function LandingPage() {
 
               <div className="space-y-4 p-5 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3 text-xs">
-                  <span className="font-mono text-[var(--ink-muted)]">
-                    {activeDemo.callSid} · <span className="text-[var(--ink)]">{activeDemo.agent}</span>
+                  <span className="text-[var(--ink-muted)]">
+                    {activeDemo.callRef} ·{" "}
+                    <span className="font-medium text-[var(--ink)]">{activeDemo.specialist}</span>
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[var(--ink-muted)]">{activeDemo.latency}</span>
+                    <span className="text-[var(--ink-muted)]">{activeDemo.duration}</span>
                     <Badge tone={activeDemo.id === "refund" ? "amber" : "green"}>
                       {activeDemo.status}
                     </Badge>
@@ -178,22 +209,22 @@ export default function LandingPage() {
                 </div>
 
                 <div>
-                  <div className="text-xs font-medium text-[var(--ink-muted)]">Customer</div>
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">Shopper says</div>
                   <p className="mt-1 rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-relaxed">
                     &ldquo;{activeDemo.customer}&rdquo;
                   </p>
                 </div>
 
                 <div>
-                  <div className="text-xs font-medium text-[var(--ink-muted)]">Verified Backend Tool</div>
-                  <div className="mt-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] p-3 font-mono text-xs">
-                    <div className="font-medium text-[var(--accent)]">{activeDemo.tool}</div>
-                    <div className="mt-1 text-[var(--ink-muted)]">{activeDemo.toolOut}</div>
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">Store Lookup</div>
+                  <div className="mt-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
+                    <div className="font-semibold text-[var(--accent)]">{activeDemo.actionTitle}</div>
+                    <div className="mt-0.5 text-[var(--ink-muted)]">{activeDemo.actionDetail}</div>
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-xs font-medium text-[var(--ink-muted)]">Voice Agent Response</div>
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">Agent replies</div>
                   <p className="mt-1 rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-xs leading-relaxed">
                     {activeDemo.assistant}
                   </p>
@@ -203,7 +234,7 @@ export default function LandingPage() {
           </div>
         </div>
 
-        <section className="mt-16 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section id="capabilities" className="mt-20 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {CAPABILITIES.map((item) => (
             <div
               key={item.title}
@@ -213,6 +244,24 @@ export default function LandingPage() {
               <p className="mt-2 text-xs leading-relaxed text-[var(--ink-muted)]">{item.desc}</p>
             </div>
           ))}
+        </section>
+
+        <section id="workflow" className="mt-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+          <div className="max-w-xl">
+            <h2 className="text-lg font-semibold tracking-tight">Launch your store voice desk in minutes</h2>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              No script trees or manual call routing required. Connect your store policies and go live.
+            </p>
+          </div>
+          <div className="mt-6 grid gap-6 md:grid-cols-3">
+            {LAUNCH_STEPS.map((s) => (
+              <div key={s.step} className="border-t border-[var(--border)] pt-4">
+                <div className="font-mono text-xs font-semibold text-[var(--accent)]">{s.step}</div>
+                <h3 className="mt-2 text-sm font-semibold">{s.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">{s.desc}</p>
+              </div>
+            ))}
+          </div>
         </section>
       </main>
     </div>

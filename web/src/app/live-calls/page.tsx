@@ -78,7 +78,7 @@ export default function LiveCallsPage() {
         method: "POST",
         body: JSON.stringify({ to_number: phone }),
       });
-      setNotice(`Outbound Twilio call triggered! SID: ${res.call_sid || "queued"}`);
+      setNotice(`Outbound call started! Reference ID: ${res.call_sid || "queued"}`);
       await loadLive();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Outbound call failed.");
@@ -96,14 +96,14 @@ export default function LiveCallsPage() {
       });
       setLkResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "LiveKit token generation failed.");
+      setError(err instanceof Error ? err.message : "Voice room session failed.");
     }
   }
 
   return (
     <SaaSShell
       title="Live Call Monitoring"
-      subtitle="Monitor in-progress calls, human escalation queue, human agent availability, and LiveKit WebRTC rooms."
+      subtitle="Monitor in-progress calls, escalation queue, team availability, and browser voice rooms."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
@@ -131,7 +131,7 @@ export default function LiveCallsPage() {
         <Card>
           <div className="mb-3 flex items-center gap-2">
             <PhoneOutgoing className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-base font-semibold">Trigger Real Outbound Twilio Call</h3>
+            <h3 className="text-base font-semibold">Place Outbound Support Call</h3>
           </div>
           <form onSubmit={handleOutbound} className="flex flex-wrap gap-2">
             <Input
@@ -149,7 +149,7 @@ export default function LiveCallsPage() {
 
         <Card>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-base font-semibold">LiveKit Real-Time Voice Room</h3>
+            <h3 className="text-base font-semibold">Browser Voice Room</h3>
             <Badge tone={lkResult?.livekit_configured ? "green" : "amber"}>
               {lkResult ? lkResult.mode : "On-Demand Token"}
             </Badge>

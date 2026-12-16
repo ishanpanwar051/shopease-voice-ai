@@ -90,8 +90,8 @@ export default function VoiceAgentPage() {
 
   return (
     <SaaSShell
-      title="Agent Studio"
-      subtitle="Multilingual greetings, calling windows, and live 7-agent workflow sandbox"
+      title="Voice Agent Studio"
+      subtitle="Multilingual greetings, calling windows, and live conversation simulator"
     >
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-600/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
@@ -177,13 +177,13 @@ export default function VoiceAgentPage() {
         </Card>
 
         <Card>
-          <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <div>
-              <h3 className="text-sm font-semibold">Live Conversation Sandbox</h3>
-              <p className="text-xs text-[var(--ink-muted)]">Test Supervisor routing and live DB tools</p>
+            <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <h3 className="text-sm font-semibold">Live Conversation Sandbox</h3>
+                <p className="text-xs text-[var(--ink-muted)]">Test intent routing and live store lookups</p>
+              </div>
+              <Badge tone="neutral">Live Routing</Badge>
             </div>
-            <Badge tone="neutral">LangGraph · 7 Nodes</Badge>
-          </div>
           <form onSubmit={handleSimulate} className="space-y-3">
             <Input
               placeholder="Caller Phone (+919876543210)"
@@ -209,7 +209,7 @@ export default function VoiceAgentPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="blue">{simReply.agent}</Badge>
                 <Badge tone="neutral">{simReply.intent}</Badge>
-                {simReply.requires_human_approval && <Badge tone="amber">HITL Approval</Badge>}
+                {simReply.requires_human_approval && <Badge tone="amber">Manager Approval</Badge>}
                 {simReply.handoff_required && <Badge tone="red">Handoff</Badge>}
               </div>
               <p className="text-xs leading-relaxed text-[var(--ink)]">{simReply.reply}</p>

@@ -16,9 +16,9 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ShopEase — Voice Operations & Customer Support",
+  title: "ShopEase — AI Voice Support for E-Commerce",
   description:
-    "Multi-tenant AI voice calling and customer support SaaS grounded in live store, courier, and policy APIs.",
+    "AI voice support agent for e-commerce stores — resolves order, delivery, and return inquiries automatically in Hindi and English.",
 };
 
 export default function RootLayout({
