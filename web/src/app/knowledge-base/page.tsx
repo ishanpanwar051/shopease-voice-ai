@@ -174,7 +174,7 @@ export default function KnowledgeBasePage() {
                 onChange={(e) => setTitle(e.target.value)}
               />
               <select
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                 value={docType}
                 onChange={(e) => setDocType(e.target.value)}
               >
@@ -188,7 +188,7 @@ export default function KnowledgeBasePage() {
             <textarea
               required
               rows={4}
-              className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] p-3 text-sm  "
               placeholder="Paste exact return rules, shipping timelines, or warranty conditions..."
               value={contentText}
               onChange={(e) => setContentText(e.target.value)}
@@ -198,7 +198,7 @@ export default function KnowledgeBasePage() {
             </Button>
           </form>
 
-          <form onSubmit={handleFileUpload} className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <form onSubmit={handleFileUpload} className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 ">
             <input
               type="file"
               accept=".pdf,.txt,.md"
@@ -226,18 +226,18 @@ export default function KnowledgeBasePage() {
             </Button>
           </form>
           {searchBackend && (
-            <p className="mt-2 text-xs text-slate-500">Retrieved via {searchBackend}</p>
+            <p className="mt-2 text-xs text-[var(--ink-muted)]">Retrieved via {searchBackend}</p>
           )}
           <div className="mt-4 space-y-2">
             {hits.map((h, i) => (
-              <div key={`${h.doc_id}-${i}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
-                <div className="flex items-center justify-between text-xs font-medium text-blue-600">
+              <div key={`${h.doc_id}-${i}`} className="rounded-md border border-[var(--border)] p-3 text-sm ">
+                <div className="flex items-center justify-between text-xs font-medium text-[var(--accent)]">
                   <span>
                     {h.title} ({h.doc_type})
                   </span>
                   <span>Score: {h.score}</span>
                 </div>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{h.snippet}</p>
+                <p className="mt-1 text-xs text-[var(--ink-muted)] ">{h.snippet}</p>
               </div>
             ))}
           </div>
@@ -245,7 +245,7 @@ export default function KnowledgeBasePage() {
       </div>
 
       {loading ? (
-        <Card className="py-10 text-center text-sm text-slate-500">Loading documents...</Card>
+        <Card className="py-10 text-center text-sm text-[var(--ink-muted)]">Loading documents...</Card>
       ) : docs.length === 0 ? (
         <EmptyState title="No Knowledge Documents" description="Upload policies or FAQs for RAG answers." />
       ) : (
@@ -254,10 +254,10 @@ export default function KnowledgeBasePage() {
             <Card key={d.id}>
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-blue-600" />
+                  <BookOpen className="h-4 w-4 text-[var(--accent)]" />
                   <div>
                     <h4 className="font-semibold">{d.title}</h4>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[var(--ink-muted)]">
                       {d.doc_type} · {d.chunk_count} chunks · {d.filename || "inline text"}
                     </p>
                   </div>
@@ -271,7 +271,7 @@ export default function KnowledgeBasePage() {
                   </Button>
                 </div>
               </div>
-              <p className="mt-3 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{d.preview}</p>
+              <p className="mt-3 line-clamp-2 text-xs text-[var(--ink-muted)]">{d.preview}</p>
             </Card>
           ))}
         </div>

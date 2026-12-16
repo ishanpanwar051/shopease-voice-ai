@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bot, Play, Save } from "lucide-react";
+import { Play, Save } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
@@ -90,30 +90,30 @@ export default function VoiceAgentPage() {
 
   return (
     <SaaSShell
-      title="AI Voice Agent Studio"
-      subtitle="Configure multilingual greetings, LLM/voice providers, calling hours, and test the 7-agent workflow."
+      title="Agent Studio"
+      subtitle="Multilingual greetings, calling windows, and live 7-agent workflow sandbox"
     >
       {notice && (
-        <Card className="mb-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+        <div className="mb-4 rounded-md border border-emerald-600/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
           {notice}
-        </Card>
+        </div>
       )}
       {error && (
-        <Card className="mb-4 border-red-200 bg-red-50 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+        <div className="mb-4 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
           {error}
-        </Card>
+        </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <div className="mb-4 flex items-center gap-2">
-            <Bot className="h-5 w-5 text-blue-600" />
-            <h3 className="text-base font-semibold">Tenant Agent Persona & Compliance</h3>
+          <div className="mb-4 border-b border-[var(--border)] pb-3">
+            <h3 className="text-sm font-semibold">Persona &amp; Compliance Rules</h3>
+            <p className="text-xs text-[var(--ink-muted)]">Tenant-scoped prompts and calling-hour guardrails</p>
           </div>
           {!cfg ? (
-            <p className="text-sm text-slate-500">Loading settings...</p>
+            <p className="font-mono text-xs text-[var(--ink-muted)]">Loading settings...</p>
           ) : (
-            <form onSubmit={handleSave} className="space-y-3">
+            <form onSubmit={handleSave} className="space-y-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-medium">Business Display Name</label>
@@ -160,16 +160,16 @@ export default function VoiceAgentPage() {
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-xs font-medium">
+              <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
                 <input
                   type="checkbox"
                   checked={cfg.require_recording_consent}
                   onChange={(e) => setCfg({ ...cfg, require_recording_consent: e.target.checked })}
                 />
-                Require call recording & AI disclosure consent
+                Require call recording &amp; AI disclosure consent
               </label>
               <Button type="submit" variant="primary" disabled={saving}>
-                <Save className="h-4 w-4" />
+                <Save className="h-3.5 w-3.5" />
                 {saving ? "Saving..." : "Save Configuration"}
               </Button>
             </form>
@@ -177,41 +177,46 @@ export default function VoiceAgentPage() {
         </Card>
 
         <Card>
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold">Live 7-Agent Conversation Sandbox</h3>
-            <Badge tone="blue">Supervisor + 6 Specialists</Badge>
+          <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
+            <div>
+              <h3 className="text-sm font-semibold">Live Conversation Sandbox</h3>
+              <p className="text-xs text-[var(--ink-muted)]">Test Supervisor routing and live DB tools</p>
+            </div>
+            <Badge tone="neutral">LangGraph · 7 Nodes</Badge>
           </div>
           <form onSubmit={handleSimulate} className="space-y-3">
             <Input
               placeholder="Caller Phone (+919876543210)"
               value={simPhone}
               onChange={(e) => setSimPhone(e.target.value)}
+              className="font-mono text-xs"
             />
             <textarea
               rows={3}
-              className="w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
               value={simMsg}
               onChange={(e) => setSimMsg(e.target.value)}
               placeholder="Try: Can you deliver ORD-1001 in 3 days? | Is SonicPods good quality? | Return ORD-1002"
             />
-            <Button type="submit" variant="primary" disabled={simBusy}>
-              <Play className="h-4 w-4" />
-              {simBusy ? "Running LangGraph..." : "Run Multi-Agent Turn"}
+            <Button type="submit" variant="default" disabled={simBusy}>
+              <Play className="h-3.5 w-3.5" />
+              {simBusy ? "Running turn..." : "Run agent turn"}
             </Button>
           </form>
 
           {simReply && (
-            <div className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="mt-4 space-y-3 rounded-md border border-[var(--border)] bg-[var(--bg)] p-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="blue">Agent: {simReply.agent}</Badge>
-                <Badge tone="neutral">Intent: {simReply.intent}</Badge>
+                <Badge tone="blue">{simReply.agent}</Badge>
+                <Badge tone="neutral">{simReply.intent}</Badge>
                 {simReply.requires_human_approval && <Badge tone="amber">HITL Approval</Badge>}
                 {simReply.handoff_required && <Badge tone="red">Handoff</Badge>}
               </div>
-              <p className="font-medium text-slate-900 dark:text-slate-100">{simReply.reply}</p>
+              <p className="text-xs leading-relaxed text-[var(--ink)]">{simReply.reply}</p>
               {simReply.tool_results.length > 0 && (
-                <div className="border-t border-slate-200 pt-2 text-xs text-slate-500 dark:border-slate-800">
-                  <strong>Verified Tool Evidence:</strong> {simReply.tool_results.join(" | ")}
+                <div className="border-t border-[var(--border)] pt-2 font-mono text-[11px] text-[var(--ink-muted)]">
+                  <span className="text-[var(--ink)]">Tool trace:</span>{" "}
+                  {simReply.tool_results.join(" | ")}
                 </div>
               )}
             </div>

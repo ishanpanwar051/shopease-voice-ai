@@ -43,7 +43,7 @@ interface CustomerOpt {
   phone: string;
 }
 
-const COLORS = ["#2563eb", "#10b981", "#f59e0b", "#ef4444"];
+const COLORS = ["#0f766e", "#0284c7", "#d97706", "#64748b"];
 
 export default function AnalyticsPage() {
   const [insights, setInsights] = useState<AIInsights | null>(null);
@@ -129,24 +129,24 @@ export default function AnalyticsPage() {
       )}
 
       {loading || !insights ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading AI analytics...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading AI analytics...</Card>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
-              <p className="text-xs text-slate-500">Avg Resolution Time</p>
+              <p className="text-xs text-[var(--ink-muted)]">Avg Resolution Time</p>
               <p className="mt-1 text-2xl font-bold">{insights.avg_resolution_seconds}s</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Delivery Complaints</p>
+              <p className="text-xs text-[var(--ink-muted)]">Delivery Complaints</p>
               <p className="mt-1 text-2xl font-bold">{insights.delivery_complaints_count}</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Failed / Missed AI Calls</p>
+              <p className="text-xs text-[var(--ink-muted)]">Failed / Missed AI Calls</p>
               <p className="mt-1 text-2xl font-bold">{insights.failed_ai_count}</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">CSAT Average</p>
+              <p className="text-xs text-[var(--ink-muted)]">CSAT Average</p>
               <p className="mt-1 text-2xl font-bold">
                 {insights.csat_average !== null ? `${insights.csat_average}/5` : "N/A"}
               </p>
@@ -163,7 +163,7 @@ export default function AnalyticsPage() {
                     <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                     <YAxis allowDecimals={false} />
                     <Tooltip />
-                    <Bar dataKey="value" fill="#2563eb" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="value" fill="var(--accent)" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -192,7 +192,7 @@ export default function AnalyticsPage() {
               <form onSubmit={handleFollowup} className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <select
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                     value={customerId}
                     onChange={(e) => setCustomerId(Number(e.target.value))}
                   >
@@ -203,7 +203,7 @@ export default function AnalyticsPage() {
                     ))}
                   </select>
                   <select
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                     value={campaignType}
                     onChange={(e) => setCampaignType(e.target.value)}
                   >
@@ -231,7 +231,7 @@ export default function AnalyticsPage() {
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
                 />
-                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
                   <input
                     type="checkbox"
                     checked={respectHours}
@@ -248,7 +248,7 @@ export default function AnalyticsPage() {
 
             <Card>
               <div className="mb-3 flex items-center gap-2">
-                <Bell className="h-4 w-4 text-blue-600" />
+                <Bell className="h-4 w-4 text-[var(--accent)]" />
                 <h3 className="text-base font-semibold">Alerts & Reported Complaints</h3>
               </div>
               {insights.common_complaints.length === 0 && notifications.length === 0 ? (
@@ -256,16 +256,16 @@ export default function AnalyticsPage() {
               ) : (
                 <div className="space-y-2.5 max-h-72 overflow-y-auto">
                   {notifications.slice(0, 6).map((n) => (
-                    <div key={n.id} className="rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+                    <div key={n.id} className="rounded-md border border-[var(--border)] p-3 text-xs ">
                       <div className="flex items-center justify-between font-semibold">
                         <span>{n.title}</span>
                         <Badge tone="blue">{n.is_read ? "Read" : "New"}</Badge>
                       </div>
-                      <p className="mt-1 text-slate-500">{n.message}</p>
+                      <p className="mt-1 text-[var(--ink-muted)]">{n.message}</p>
                     </div>
                   ))}
                   {insights.common_complaints.map((c) => (
-                    <div key={c.complaint} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/50">
+                    <div key={c.complaint} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs /50">
                       <span>{c.complaint}</span>
                       <Badge tone="amber">{c.count}</Badge>
                     </div>

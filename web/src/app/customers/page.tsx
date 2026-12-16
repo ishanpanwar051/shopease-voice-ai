@@ -92,7 +92,7 @@ export default function CustomersPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
             <Input
               className="pl-9"
               placeholder="Search by name, phone, email, or customer ID..."
@@ -101,7 +101,7 @@ export default function CustomersPage() {
             />
           </div>
           <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-2 text-sm  "
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
           >
@@ -142,7 +142,7 @@ export default function CustomersPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Preferred Language</label>
               <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                 value={prefLang}
                 onChange={(e) => setPrefLang(e.target.value)}
               >
@@ -172,7 +172,7 @@ export default function CustomersPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading CRM customers...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading CRM customers...</Card>
       ) : rows.length === 0 ? (
         <EmptyState
           title="No customers found"
@@ -181,7 +181,7 @@ export default function CustomersPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
               <tr>
                 <th className="px-4 py-3">Customer</th>
                 <th className="px-4 py-3">Phone & Email</th>
@@ -191,19 +191,19 @@ export default function CustomersPage() {
                 <th className="px-4 py-3 text-right">Profile</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--border)]">
               {rows.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <tr key={c.id} className="hover:bg-[var(--surface-muted)]/60">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 font-medium">
-                      <User className="h-4 w-4 text-slate-400" />
+                      <User className="h-4 w-4 text-[var(--ink-muted)]" />
                       <span>{c.name}</span>
                     </div>
-                    <p className="text-xs text-slate-500">{c.external_customer_id}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{c.external_customer_id}</p>
                   </td>
                   <td className="px-4 py-3">
                     <div>{c.phone}</div>
-                    <div className="text-xs text-slate-500">{c.email || "No email"}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{c.email || "No email"}</div>
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone="blue">{c.preferred_language}</Badge>

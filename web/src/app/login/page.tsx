@@ -3,12 +3,15 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Headphones } from "lucide-react";
+import { Eye, EyeOff, Moon, ShieldCheck, Sun } from "lucide-react";
+import { BrandMark } from "@/components/SaaSShell";
 import { loginWorkspace, verifyMfaLogin } from "@/lib/api";
-import { Button, Card, Input } from "@/components/ui";
+import { useTheme } from "@/components/ThemeProvider";
+import { Button, Input } from "@/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { theme, toggleTheme } = useTheme();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -52,87 +55,140 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
-      <Card className="w-full max-w-md p-7">
-        <Link href="/" className="mb-5 flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Headphones className="h-4 w-4" />
-          </div>
-          <span className="font-semibold">ShopEase SaaS</span>
-        </Link>
-        <h1 className="text-xl font-bold">{mfaRequired ? "Two-Factor Verification" : "Sign in to Workspace"}</h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {mfaRequired
-            ? "Enter the 6-digit code from your authenticator app."
-            : "HttpOnly cookie session with CSRF protection and automatic refresh rotation."}
-        </p>
+    <div className="flex min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+      <aside className="hidden w-[42%] flex-col justify-between border-r border-[var(--border)] bg-[var(--surface)] p-10 lg:flex">
+        <div>
+          <Link href="/" className="inline-flex items-center gap-2.5">
+            <BrandMark />
+            <span className="text-sm font-semibold tracking-tight">ShopEase</span>
+          </Link>
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-500">
-            {error}
-          </div>
-        )}
+          <h2 className="mt-14 text-3xl font-semibold leading-snug tracking-tight">
+            Enterprise voice operations for online commerce.
+          </h2>
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-[var(--ink-muted)]">
+            Manage live AI conversations, order tracking, supervisor refund approvals, and real-time
+            telemetry inside your isolated workspace.
+          </p>
+        </div>
 
-        {!mfaRequired ? (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-medium">Username or Email</label>
-              <Input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
-                required
-              />
+        <div className="space-y-4">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4 text-xs">
+            <div className="flex items-center justify-between text-[var(--ink-muted)]">
+              <span className="font-mono">CA_DEMO_1001 · hi-IN</span>
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">Resolved · 84s</span>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">Password</label>
-              <div className="relative">
+            <p className="mt-2 leading-relaxed text-[var(--ink)]">
+              &ldquo;Aapka order ORD-1001 BlueDart Express ke Delhi NCR Hub par transit mein hai.&rdquo;
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+            Argon2id · HttpOnly Cookies · CSRF Protection · 7-Role RBAC
+          </div>
+        </div>
+      </aside>
+
+      <main className="relative flex flex-1 flex-col justify-center px-6 py-12 sm:px-12">
+        <div className="absolute right-6 top-6 flex items-center gap-2">
+          <Link href="/" className="text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]">
+            Back to home
+          </Link>
+          <Button
+            variant="outline"
+            className="px-2.5 py-1.5"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </Button>
+        </div>
+
+        <div className="mx-auto w-full max-w-sm rounded-lg border border-[var(--border)] bg-[var(--surface)] p-7 shadow-sm">
+          <Link href="/" className="mb-6 inline-flex items-center gap-2 lg:hidden">
+            <BrandMark />
+            <span className="text-sm font-semibold">ShopEase</span>
+          </Link>
+
+          <h1 className="text-xl font-semibold tracking-tight">
+            {mfaRequired ? "Two-factor verification" : "Sign in to your workspace"}
+          </h1>
+          <p className="mt-1 text-xs text-[var(--ink-muted)]">
+            {mfaRequired
+              ? "Enter the 6-digit TOTP code from your authenticator app."
+              : "Protected by HttpOnly cookie sessions and CSRF token rotation."}
+          </p>
+
+          {error && (
+            <div className="mt-4 rounded-md border border-red-500/30 bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">
+              {error}
+            </div>
+          )}
+
+          {!mfaRequired ? (
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium">Username or Email</label>
                 <Input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="pr-10"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="admin@shopease.local"
+                  autoComplete="username"
                   required
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
               </div>
-            </div>
-            <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-              {loading ? "Signing in..." : "Sign In"}
-            </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleMfaSubmit} className="mt-5 space-y-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-medium">6-Digit Authenticator Code</label>
-              <Input
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value)}
-                placeholder="123456"
-                maxLength={6}
-                required
-              />
-            </div>
-            <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-              {loading ? "Verifying..." : "Verify & Continue"}
-            </Button>
-          </form>
-        )}
+              <div>
+                <label className="mb-1.5 block text-xs font-medium">Password</label>
+                <div className="relative">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <Button variant="primary" type="submit" className="w-full" disabled={loading}>
+                {loading ? "Signing in..." : "Sign in"}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleMfaSubmit} className="mt-5 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium">6-Digit Authenticator Code</label>
+                <Input
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="123456"
+                  maxLength={6}
+                  className="font-mono tracking-widest"
+                  required
+                />
+              </div>
+              <Button variant="primary" type="submit" className="w-full" disabled={loading}>
+                {loading ? "Verifying..." : "Verify & continue"}
+              </Button>
+            </form>
+          )}
 
-        <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
-          New business?{" "}
-          <Link href="/signup" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
-            Create workspace
-          </Link>
-        </p>
-      </Card>
+          <p className="mt-5 border-t border-[var(--border)] pt-4 text-center text-xs text-[var(--ink-muted)]">
+            New business?{" "}
+            <Link href="/signup" className="font-medium text-[var(--accent)] hover:underline">
+              Create workspace
+            </Link>
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

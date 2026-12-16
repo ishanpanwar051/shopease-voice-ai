@@ -53,7 +53,7 @@ export default function CallsHistoryPage() {
     >
       <div className="mb-5 flex items-center justify-between gap-3">
         <select
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-2 text-sm  "
           value={direction}
           onChange={(e) => setDirection(e.target.value)}
         >
@@ -73,7 +73,7 @@ export default function CallsHistoryPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading call history...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading call history...</Card>
       ) : calls.length === 0 ? (
         <EmptyState
           title="No recorded calls yet"
@@ -82,7 +82,7 @@ export default function CallsHistoryPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
               <tr>
                 <th className="px-4 py-3">Call SID</th>
                 <th className="px-4 py-3">Direction & Numbers</th>
@@ -92,10 +92,10 @@ export default function CallsHistoryPage() {
                 <th className="px-4 py-3 text-right">Transcript</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--border)]">
               {calls.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-3 font-mono text-xs text-blue-600">
+                <tr key={c.id} className="hover:bg-[var(--surface-muted)]/60">
+                  <td className="px-4 py-3 font-mono text-xs text-[var(--accent)]">
                     <Link href={`/calls/${c.call_sid}`} className="inline-flex items-center gap-1.5">
                       <PhoneCall className="h-3.5 w-3.5" />
                       {c.call_sid}
@@ -103,7 +103,7 @@ export default function CallsHistoryPage() {
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone="blue">{c.direction}</Badge>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-[var(--ink-muted)]">
                       {c.from_number} → {c.to_number}
                     </p>
                   </td>
@@ -113,7 +113,7 @@ export default function CallsHistoryPage() {
                       {c.handoff_required ? "Escalated" : c.status}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 max-w-xs truncate text-xs text-slate-600 dark:text-slate-300">
+                  <td className="px-4 py-3 max-w-xs truncate text-xs text-[var(--ink-muted)] ">
                     {c.summary || "Transcript stored"}
                   </td>
                   <td className="px-4 py-3 text-right">

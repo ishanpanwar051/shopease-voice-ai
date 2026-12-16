@@ -60,28 +60,28 @@ export default function CallDetailPage() {
       </div>
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading transcript...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading transcript...</Card>
       ) : error || !call ? (
         <EmptyState title="Call record not found" description={error || "No matching call transcript."} />
       ) : (
         <div className="space-y-6">
           <Card className="grid gap-4 md:grid-cols-4">
             <div>
-              <p className="text-xs text-slate-500">Status</p>
+              <p className="text-xs text-[var(--ink-muted)]">Status</p>
               <div className="mt-1">
                 <Badge tone={call.handoff_required ? "amber" : "green"}>{call.status}</Badge>
               </div>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Duration</p>
+              <p className="text-xs text-[var(--ink-muted)]">Duration</p>
               <p className="mt-1 font-semibold">{call.duration_seconds}s</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Language</p>
+              <p className="text-xs text-[var(--ink-muted)]">Language</p>
               <p className="mt-1 font-semibold">{call.language}</p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Resolution</p>
+              <p className="text-xs text-[var(--ink-muted)]">Resolution</p>
               <p className="mt-1 font-semibold">
                 {call.handoff_required ? "Human Handoff" : "AI Resolved"}
               </p>
@@ -90,7 +90,7 @@ export default function CallDetailPage() {
 
           <Card>
             <h3 className="mb-2 text-base font-semibold">AI Post-Call Summary</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-sm text-[var(--ink-muted)] ">
               {call.summary || "Summary pending completion."}
             </p>
           </Card>
@@ -98,20 +98,20 @@ export default function CallDetailPage() {
           <Card>
             <h3 className="mb-4 text-base font-semibold">Turn-by-Turn Transcript</h3>
             {call.transcripts.length === 0 ? (
-              <p className="text-sm text-slate-500">No speech turns recorded.</p>
+              <p className="text-sm text-[var(--ink-muted)]">No speech turns recorded.</p>
             ) : (
               <div className="space-y-3">
                 {call.transcripts.map((t) => (
                   <div
                     key={t.id}
-                    className={`rounded-lg border p-3.5 ${
+                    className={`rounded-md border p-3.5 ${
                       t.speaker === "customer"
-                        ? "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40"
-                        : "border-blue-200 bg-blue-50/50 dark:border-blue-900/40 dark:bg-blue-950/20"
+                        ? "border-[var(--border)] bg-[var(--surface-muted)]  "
+                        : "border-[var(--accent)]/30 bg-[var(--accent)]/5"
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-semibold uppercase text-slate-700 dark:text-slate-200">
+                    <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                      <span className="font-semibold uppercase text-[var(--ink)]">
                         {t.speaker === "customer" ? "Customer" : `AI (${t.agent_name})`}
                       </span>
                       <span>

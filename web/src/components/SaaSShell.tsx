@@ -9,59 +9,75 @@ import {
   BookOpen,
   Bot,
   CreditCard,
-  Headphones,
   LifeBuoy,
   LogOut,
+  Menu,
   Moon,
   Package,
   PhoneCall,
   Plug,
   Radio,
   RotateCcw,
+  Search,
   Settings,
   Sun,
   Truck,
   Users,
   UserCheck,
+  X,
 } from "lucide-react";
-import { apiRequest, logoutWorkspace, UserProfile } from "@/lib/api";
+import { AnalyticsSummary, apiRequest, logoutWorkspace, UserProfile } from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
-import { Badge, Button } from "./ui";
+import { Button } from "./ui";
 
 const NAV_GROUPS = [
   {
-    label: "Workspace",
+    label: "Overview",
     items: [
-      { href: "/dashboard", label: "Dashboard", icon: Activity, ready: true },
-      { href: "/analytics", label: "AI Analytics", icon: BarChart3, ready: true },
-      { href: "/live-calls", label: "Live Call Monitoring", icon: Radio, ready: true },
-      { href: "/calls", label: "Call History", icon: PhoneCall, ready: true },
+      { href: "/dashboard", label: "Dashboard", icon: Activity },
+      { href: "/live-calls", label: "Live Monitor", icon: Radio },
+      { href: "/calls", label: "Call Logs", icon: PhoneCall },
+      { href: "/analytics", label: "AI Analytics", icon: BarChart3 },
     ],
   },
   {
-    label: "CRM & E-Commerce",
+    label: "Commerce & Support",
     items: [
-      { href: "/customers", label: "Customers", icon: Users, ready: true },
-      { href: "/orders", label: "Orders", icon: Package, ready: true },
-      { href: "/shipments", label: "Shipment Tracking", icon: Truck, ready: true },
-      { href: "/products", label: "Products & Reviews", icon: BookOpen, ready: true },
-      { href: "/returns", label: "Returns & Refunds", icon: RotateCcw, ready: true },
-      { href: "/tickets", label: "Support Tickets", icon: LifeBuoy, ready: true },
+      { href: "/orders", label: "Orders", icon: Package },
+      { href: "/shipments", label: "Shipments", icon: Truck },
+      { href: "/customers", label: "Customers", icon: Users },
+      { href: "/products", label: "Catalog", icon: BookOpen },
+      { href: "/returns", label: "Returns & Refunds", icon: RotateCcw, badgeKey: "refunds" as const },
+      { href: "/tickets", label: "Tickets", icon: LifeBuoy, badgeKey: "tickets" as const },
     ],
   },
   {
-    label: "AI & Administration",
+    label: "Platform",
     items: [
-      { href: "/voice-agent", label: "AI Voice Agent", icon: Bot, ready: true },
-      { href: "/knowledge-base", label: "Knowledge Base", icon: BookOpen, ready: true },
-      { href: "/team", label: "Team Management", icon: UserCheck, ready: true },
-      { href: "/integrations", label: "Integrations", icon: Plug, ready: true },
-      { href: "/monitoring", label: "Infra Monitoring", icon: Activity, ready: true },
-      { href: "/billing", label: "Billing & Usage", icon: CreditCard, ready: true },
-      { href: "/settings", label: "Settings", icon: Settings, ready: true },
+      { href: "/voice-agent", label: "Voice Agent", icon: Bot },
+      { href: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
+      { href: "/monitoring", label: "Infrastructure", icon: Activity },
+      { href: "/integrations", label: "Integrations", icon: Plug },
+      { href: "/team", label: "Team", icon: UserCheck },
+      { href: "/billing", label: "Billing & Audit", icon: CreditCard },
+      { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
 ];
+
+export function BrandMark() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <rect width="28" height="28" rx="7" className="fill-[var(--ink)]" />
+      <path
+        d="M8.5 14V14.01M11.5 10.5V17.5M14.5 8V20M17.5 11V17M20.5 13V15"
+        stroke="var(--bg)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export function SaaSShell({
   title,
@@ -76,11 +92,17 @@ export function SaaSShell({
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [counts, setCounts] = useState<{ refunds: number; tickets: number }>({ refunds: 0, tickets: 0 });
+  const [quickQuery, setQuickQuery] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     apiRequest<UserProfile>("/auth/me")
       .then(setProfile)
       .catch(() => router.replace("/login"));
+    apiRequest<AnalyticsSummary>("/api/analytics")
+      .then((a) => setCounts({ refunds: a.pending_refunds || 0, tickets: a.total_tickets || 0 }))
+      .catch(() => {});
   }, [router]);
 
   async function handleLogout() {
@@ -88,98 +110,179 @@ export function SaaSShell({
     router.push("/login");
   }
 
-  return (
-    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 lg:flex lg:flex-col">
-        <Link href="/dashboard" className="mb-6 flex items-center gap-2.5 px-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Headphones className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold">ShopEase</div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">Voice AI SaaS</div>
+  function handleQuickSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const q = quickQuery.trim();
+    if (!q) return;
+    if (q.toUpperCase().startsWith("ORD-")) {
+      router.push(`/orders/${encodeURIComponent(q.toUpperCase())}`);
+    } else if (q.toUpperCase().startsWith("CA") || q.toUpperCase().startsWith("SIM-")) {
+      router.push(`/calls/${encodeURIComponent(q)}`);
+    } else {
+      router.push(`/orders?q=${encodeURIComponent(q)}`);
+    }
+    setQuickQuery("");
+  }
+
+  const initials = (profile?.full_name || profile?.username || "SE")
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      <div className="mb-5 flex items-center justify-between px-2 pt-0.5">
+        <Link href="/dashboard" className="flex items-center gap-2.5">
+          <BrandMark />
+          <div className="leading-tight">
+            <div className="text-sm font-semibold tracking-tight text-[var(--ink)]">ShopEase</div>
+            <div className="text-[11px] text-[var(--ink-muted)]">Voice Support Cloud</div>
           </div>
         </Link>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="rounded p-1 text-[var(--ink-muted)] lg:hidden"
+          aria-label="Close navigation"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.label}>
-              <div className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                {group.label}
-              </div>
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  if (!item.ready) {
-                    return (
-                      <div
-                        key={item.href}
-                        title="Scheduled for upcoming phase"
-                        className="flex items-center justify-between rounded-lg px-2.5 py-2 text-xs text-slate-400 dark:text-slate-600"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Icon className="h-4 w-4" />
-                          {item.label}
-                        </span>
-                        <span className="text-[10px]">Next</span>
-                      </div>
-                    );
-                  }
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${
-                        active
-                          ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400"
-                          : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
+      <nav className="flex-1 space-y-5 overflow-y-auto pr-1">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label}>
+            <div className="mb-1.5 px-2.5 text-[11px] font-medium text-[var(--ink-muted)]/80">
+              {group.label}
+            </div>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  pathname === item.href ||
+                  (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+                const badgeVal =
+                  item.badgeKey === "refunds"
+                    ? counts.refunds
+                    : item.badgeKey === "tickets"
+                    ? counts.tickets
+                    : 0;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileNavOpen(false)}
+                    className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                      active
+                        ? "bg-[var(--surface-muted)] text-[var(--ink)]"
+                        : "text-[var(--ink-muted)] hover:bg-[var(--surface-muted)]/60 hover:text-[var(--ink)]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className={`h-4 w-4 ${active ? "text-[var(--accent)]" : "opacity-75"}`} />
                       {item.label}
-                    </Link>
-                  );
-                })}
-              </div>
+                    </span>
+                    {badgeVal > 0 && (
+                      <span className="rounded-full bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--ink)] ring-1 ring-[var(--border)]">
+                        {badgeVal}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
-          ))}
-        </nav>
+          </div>
+        ))}
+      </nav>
 
-        <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
-          {profile && (
-            <div className="mb-3 rounded-lg bg-slate-100 p-2.5 dark:bg-slate-800/70">
-              <div className="truncate text-xs font-semibold">{profile.tenant_name}</div>
-              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="truncate">{profile.username}</span>
-                <Badge tone="blue">{profile.role}</Badge>
+      <div className="mt-4 border-t border-[var(--border)] pt-3">
+        {profile && (
+          <div className="mb-2 flex items-center gap-2.5 rounded-md px-2 py-1.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ink)] text-xs font-semibold text-[var(--bg)]">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-medium text-[var(--ink)]">
+                {profile.tenant_name}
+              </div>
+              <div className="truncate text-[11px] text-[var(--ink-muted)]">
+                {profile.username} · {profile.role}
               </div>
             </div>
-          )}
-          <Button variant="ghost" className="w-full justify-start" onClick={handleLogout}>
-            <LogOut className="h-4 w-4" />
-            Sign Out
-          </Button>
-        </div>
+          </div>
+        )}
+        <Button variant="ghost" className="w-full justify-start px-2.5 py-1.5 text-xs" onClick={handleLogout}>
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+      <aside className="hidden w-60 shrink-0 border-r border-[var(--border)] bg-[var(--surface)] px-3 py-4 lg:block">
+        {sidebarContent}
       </aside>
 
-      <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
-          <div>
-            <h1 className="text-lg font-semibold">{title}</h1>
-            {subtitle && (
-              <p className="text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
-            )}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileNavOpen(false)} />
+          <aside className="relative z-10 w-64 border-r border-[var(--border)] bg-[var(--surface)] px-3 py-4">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)] px-5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="rounded-md border border-[var(--border)] p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)] lg:hidden"
+              aria-label="Open menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">{title}</h1>
+              {subtitle && (
+                <p className="hidden truncate text-xs text-[var(--ink-muted)] sm:block">{subtitle}</p>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            {profile?.plan && <Badge tone="green">{profile.plan} plan</Badge>}
-            <Button variant="outline" onClick={toggleTheme} aria-label="Toggle theme">
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+
+          <div className="flex items-center gap-2.5">
+            <form onSubmit={handleQuickSearch} className="relative hidden md:block">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+              <input
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="Jump to ORD-1001, CA_..."
+                className="w-52 rounded-md border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/70 focus:border-[var(--accent)] focus:outline-none"
+              />
+            </form>
+
+            <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] xl:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Voice Pipeline Ready
+            </span>
+
+            <Button
+              variant="outline"
+              className="px-2.5 py-1.5"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+            >
+              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </Button>
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-5 sm:p-7">{children}</main>
       </div>
     </div>
   );

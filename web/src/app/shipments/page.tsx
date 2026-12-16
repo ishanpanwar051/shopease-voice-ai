@@ -89,7 +89,7 @@ export default function ShipmentsPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <form onSubmit={handleLookup} className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
             <Input
               className="pl-9"
               placeholder="Lookup tracking # (TRK-...) or order # (ORD-...)"
@@ -124,10 +124,10 @@ export default function ShipmentsPage() {
       )}
 
       {lookupResult && (
-        <Card className="mb-5 border-blue-200 dark:border-blue-900/50">
+        <Card className="mb-5 border-[var(--accent)]/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Truck className="h-4 w-4 text-blue-600" />
+              <Truck className="h-4 w-4 text-[var(--accent)]" />
               <span className="font-semibold">
                 {lookupResult.courier_name} · {lookupResult.tracking_number}
               </span>
@@ -136,7 +136,7 @@ export default function ShipmentsPage() {
           </div>
           <p className="mt-2 text-sm">
             Latest scan: <strong>{lookupResult.current_location}</strong>{" "}
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-[var(--ink-muted)]">
               (Updated:{" "}
               {lookupResult.last_location_at
                 ? new Date(lookupResult.last_location_at).toLocaleString()
@@ -148,7 +148,7 @@ export default function ShipmentsPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading courier shipments...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading courier shipments...</Card>
       ) : shipments.length === 0 ? (
         <EmptyState title="No shipments matched" description="No active shipments fit the selected filter." />
       ) : (
@@ -157,10 +157,10 @@ export default function ShipmentsPage() {
             <Card key={s.id}>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <Link href={`/orders/${s.order_number}`} className="font-semibold text-blue-600">
+                  <Link href={`/orders/${s.order_number}`} className="font-semibold text-[var(--accent)]">
                     {s.order_number}
                   </Link>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[var(--ink-muted)]">
                     {s.customer_name} · {s.courier_name} ({s.tracking_number})
                   </p>
                 </div>
@@ -170,9 +170,9 @@ export default function ShipmentsPage() {
               </div>
               <div className="mt-3 space-y-1 text-sm">
                 <p>
-                  <span className="text-slate-500">Location:</span> {s.current_location}
+                  <span className="text-[var(--ink-muted)]">Location:</span> {s.current_location}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--ink-muted)]">
                   Last update:{" "}
                   {s.last_location_at ? new Date(s.last_location_at).toLocaleString() : "Timestamp unavailable"}
                   {" · "}ETA: {s.estimated_delivery_date}
@@ -181,8 +181,8 @@ export default function ShipmentsPage() {
                   <p className="text-xs text-amber-700 dark:text-amber-400">Reason: {s.delay_reason}</p>
                 )}
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
-                <span className="text-xs text-slate-500">
+              <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 ">
+                <span className="text-xs text-[var(--ink-muted)]">
                   Expedited:{" "}
                   {s.expedited_available
                     ? s.expedited_requested

@@ -79,24 +79,24 @@ export default function CustomerDetailPage() {
       </div>
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading customer profile...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading customer profile...</Card>
       ) : error || !data ? (
         <EmptyState title="Customer not found" description={error || "Invalid customer record."} />
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
-              <p className="text-xs text-slate-500">Email</p>
+              <p className="text-xs text-[var(--ink-muted)]">Email</p>
               <p className="mt-1 font-medium">{data.email || "Not provided"}</p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Preferred Language</p>
+              <p className="text-xs text-[var(--ink-muted)]">Preferred Language</p>
               <div className="mt-2">
                 <Badge tone="blue">{data.preferred_language}</Badge>
               </div>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Outbound Calling</p>
+              <p className="text-xs text-[var(--ink-muted)]">Outbound Calling</p>
               <div className="mt-2">
                 <Badge tone={data.marketing_opt_out ? "amber" : "green"}>
                   {data.marketing_opt_out ? "DND / Opted Out" : "Consent Active"}
@@ -104,7 +104,7 @@ export default function CustomerDetailPage() {
               </div>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Orders / Tickets / Refunds</p>
+              <p className="text-xs text-[var(--ink-muted)]">Orders / Tickets / Refunds</p>
               <p className="mt-1 font-semibold">
                 {data.orders.length} / {data.tickets.length} / {data.refunds.length}
               </p>
@@ -114,11 +114,11 @@ export default function CustomerDetailPage() {
           <Card>
             <h3 className="mb-3 text-base font-semibold">Orders</h3>
             {data.orders.length === 0 ? (
-              <p className="text-sm text-slate-500">No orders placed by this customer yet.</p>
+              <p className="text-sm text-[var(--ink-muted)]">No orders placed by this customer yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
+                  <thead className="border-b border-[var(--border)] text-xs text-[var(--ink-muted)] ">
                     <tr>
                       <th className="py-2 pr-4">Order</th>
                       <th className="py-2 pr-4">Items</th>
@@ -127,10 +127,10 @@ export default function CustomerDetailPage() {
                       <th className="py-2">Tracking</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {data.orders.map((o) => (
                       <tr key={o.id}>
-                        <td className="py-2.5 pr-4 font-medium text-blue-600">
+                        <td className="py-2.5 pr-4 font-medium text-[var(--accent)]">
                           <Link href={`/orders/${o.order_number}`}>{o.order_number}</Link>
                         </td>
                         <td className="py-2.5 pr-4">{o.items_summary}</td>
@@ -151,16 +151,16 @@ export default function CustomerDetailPage() {
             <Card>
               <h3 className="mb-3 text-base font-semibold">Recent Voice Calls</h3>
               {data.calls.length === 0 ? (
-                <p className="text-sm text-slate-500">No voice calls logged yet.</p>
+                <p className="text-sm text-[var(--ink-muted)]">No voice calls logged yet.</p>
               ) : (
                 <div className="space-y-3">
                   {data.calls.map((c) => (
-                    <div key={c.call_sid} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                    <div key={c.call_sid} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xs">{c.call_sid}</span>
                         <Badge tone={c.resolved_by_ai ? "green" : "amber"}>{c.status}</Badge>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      <p className="mt-1 text-xs text-[var(--ink-muted)] ">
                         {c.summary || `${c.direction} call (${c.duration_seconds}s)`}
                       </p>
                     </div>
@@ -172,25 +172,25 @@ export default function CustomerDetailPage() {
             <Card>
               <h3 className="mb-3 text-base font-semibold">Support Tickets & Refunds</h3>
               {data.tickets.length === 0 && data.refunds.length === 0 ? (
-                <p className="text-sm text-slate-500">No support tickets or refunds on file.</p>
+                <p className="text-sm text-[var(--ink-muted)]">No support tickets or refunds on file.</p>
               ) : (
                 <div className="space-y-3">
                   {data.tickets.map((t) => (
-                    <div key={t.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                    <div key={t.id} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{t.ticket_number}</span>
                         <Badge tone="blue">{t.status}</Badge>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">{t.subject}</p>
+                      <p className="mt-1 text-xs text-[var(--ink-muted)]">{t.subject}</p>
                     </div>
                   ))}
                   {data.refunds.map((r) => (
-                    <div key={r.id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                    <div key={r.id} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">Refund #{r.id} — Rs. {r.amount}</span>
                         <Badge tone={r.status === "approved" ? "green" : "amber"}>{r.status}</Badge>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">{r.reason}</p>
+                      <p className="mt-1 text-xs text-[var(--ink-muted)]">{r.reason}</p>
                     </div>
                   ))}
                 </div>

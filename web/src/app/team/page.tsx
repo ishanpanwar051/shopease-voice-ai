@@ -122,7 +122,7 @@ export default function TeamPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
             <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
               value={role}
               onChange={(e) => setRole(e.target.value)}
             >
@@ -140,13 +140,13 @@ export default function TeamPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading workspace team...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading workspace team...</Card>
       ) : members.length === 0 ? (
         <EmptyState title="No members found" description="Add support agents to handle escalated calls." />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
               <tr>
                 <th className="px-4 py-3">Member</th>
                 <th className="px-4 py-3">Email</th>
@@ -155,15 +155,15 @@ export default function TeamPage() {
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--border)]">
               {members.map((m) => (
                 <tr key={m.member_id}>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 font-medium">
-                      <UserCheck className="h-4 w-4 text-blue-600" />
+                      <UserCheck className="h-4 w-4 text-[var(--accent)]" />
                       <span>{m.full_name || m.username}</span>
                     </div>
-                    <p className="text-xs text-slate-500">@{m.username}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">@{m.username}</p>
                   </td>
                   <td className="px-4 py-3 text-xs">{m.email}</td>
                   <td className="px-4 py-3">

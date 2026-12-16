@@ -112,7 +112,7 @@ export default function ProductDetailPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading product evidence...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading product evidence...</Card>
       ) : !product ? (
         <EmptyState title="Product not found" description="Unable to find this product SKU." />
       ) : (
@@ -122,29 +122,29 @@ export default function ProductDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-lg font-semibold">Rs. {product.price}</h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[var(--ink-muted)]">
                     {product.stock_qty} units available · {product.return_window_days}-day return policy
                   </p>
                 </div>
-                <div className="flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-1.5 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                <div className="flex items-center gap-1 rounded-md bg-amber-50 px-3 py-1.5 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
                   <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                   <span className="font-semibold">{product.avg_rating.toFixed(1)}</span>
                   <span className="text-xs">({product.review_count} verified reviews)</span>
                 </div>
               </div>
-              <p className="mt-4 text-sm text-slate-700 dark:text-slate-300">{product.description}</p>
+              <p className="mt-4 text-sm text-[var(--ink)]">{product.description}</p>
               <div className="mt-4 flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
                 <ShieldCheck className="h-4 w-4" />
                 <span>{product.warranty_info}</span>
               </div>
 
               {Object.keys(product.specifications).length > 0 && (
-                <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
-                  <h4 className="mb-2 text-xs font-semibold uppercase text-slate-500">Specifications</h4>
+                <div className="mt-5 border-t border-[var(--border)] pt-4 ">
+                  <h4 className="mb-2 text-xs font-semibold uppercase text-[var(--ink-muted)]">Specifications</h4>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {Object.entries(product.specifications).map(([k, v]) => (
-                      <div key={k} className="rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/40">
-                        <span className="text-xs text-slate-500">{k}: </span>
+                      <div key={k} className="rounded-md bg-[var(--surface-muted)] px-3 py-2 text-sm ">
+                        <span className="text-xs text-[var(--ink-muted)]">{k}: </span>
                         <span className="font-medium">{String(v)}</span>
                       </div>
                     ))}
@@ -156,11 +156,11 @@ export default function ProductDetailPage() {
             <Card>
               <h3 className="mb-4 text-base font-semibold">Verified Customer Reviews</h3>
               {product.reviews.length === 0 ? (
-                <p className="text-sm text-slate-500">No reviews recorded yet for this product.</p>
+                <p className="text-sm text-[var(--ink-muted)]">No reviews recorded yet for this product.</p>
               ) : (
                 <div className="space-y-3">
                   {product.reviews.map((r) => (
-                    <div key={r.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <div key={r.id} className="rounded-md border border-[var(--border)] p-4 ">
                       <div className="flex items-center justify-between gap-2">
                         <div className="font-medium">
                           {r.customer_name} {r.title ? `— ${r.title}` : ""}
@@ -169,7 +169,7 @@ export default function ProductDetailPage() {
                           {r.rating} / 5
                         </Badge>
                       </div>
-                      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{r.comment}</p>
+                      <p className="mt-2 text-sm text-[var(--ink-muted)] ">{r.comment}</p>
                       {r.reported_issue && (
                         <p className="mt-1 text-xs text-amber-600">Reported issue: {r.reported_issue}</p>
                       )}
@@ -190,7 +190,7 @@ export default function ProductDetailPage() {
                 onChange={(e) => setReviewer(e.target.value)}
               />
               <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                 value={rating}
                 onChange={(e) => setRating(Number(e.target.value))}
               >

@@ -120,7 +120,7 @@ export default function ReturnsPage() {
 
       <Card className="mb-6">
         <div className="mb-3 flex items-center gap-2">
-          <RotateCcw className="h-4 w-4 text-blue-600" />
+          <RotateCcw className="h-4 w-4 text-[var(--accent)]" />
           <h3 className="text-base font-semibold">Validate Eligibility & Create Return</h3>
         </div>
         <form onSubmit={handleCreateReturn} className="grid gap-3 md:grid-cols-4">
@@ -145,7 +145,7 @@ export default function ReturnsPage() {
       </Card>
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading return & refund queues...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading return & refund queues...</Card>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
@@ -155,10 +155,10 @@ export default function ReturnsPage() {
             ) : (
               <div className="space-y-3">
                 {refunds.map((r) => (
-                  <div key={r.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                  <div key={r.id} className="rounded-md border border-[var(--border)] p-4 ">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <Link href={`/orders/${r.order_number}`} className="font-semibold text-blue-600">
+                        <Link href={`/orders/${r.order_number}`} className="font-semibold text-[var(--accent)]">
                           {r.order_number}
                         </Link>
                         <span className="ml-2 text-sm font-medium">Rs. {r.amount}</span>
@@ -175,7 +175,7 @@ export default function ReturnsPage() {
                         {r.status}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-[var(--ink-muted)]">
                       {r.customer_name} · {r.reason}
                     </p>
                     {r.status === "pending_approval" && (
@@ -209,15 +209,15 @@ export default function ReturnsPage() {
             ) : (
               <div className="space-y-3">
                 {returns.map((ret) => (
-                  <div key={ret.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                  <div key={ret.id} className="rounded-md border border-[var(--border)] p-4 ">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{ret.order_number}</span>
                       <Badge tone={ret.status === "approved" ? "green" : "amber"}>{ret.status}</Badge>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-[var(--ink-muted)]">
                       {ret.customer_name} · {ret.reason}
                     </p>
-                    <p className="mt-1 text-xs text-slate-400">{ret.eligibility_note}</p>
+                    <p className="mt-1 text-xs text-[var(--ink-muted)]">{ret.eligibility_note}</p>
                   </div>
                 ))}
               </div>

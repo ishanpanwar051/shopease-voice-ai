@@ -39,17 +39,17 @@ export default function IntegrationsPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Checking integration health...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Checking integration health...</Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {providers.map((p) => (
             <Card key={p.id}>
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Plug className="h-4 w-4 text-blue-600" />
+                  <Plug className="h-4 w-4 text-[var(--accent)]" />
                   <div>
                     <h3 className="font-semibold">{p.name}</h3>
-                    <p className="text-xs text-slate-500">{p.category}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{p.category}</p>
                   </div>
                 </div>
                 <Badge tone={p.configured ? "green" : "amber"}>
@@ -57,7 +57,7 @@ export default function IntegrationsPage() {
                 </Badge>
               </div>
               <p className="mt-3 text-sm font-medium">{p.mode}</p>
-              <p className="mt-1 text-xs text-slate-500">{p.detail}</p>
+              <p className="mt-1 text-xs text-[var(--ink-muted)]">{p.detail}</p>
             </Card>
           ))}
         </div>

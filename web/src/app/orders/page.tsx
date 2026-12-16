@@ -114,7 +114,7 @@ export default function OrdersPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative min-w-[240px] max-w-md flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
             <Input
               className="pl-9"
               placeholder="Search order #, item, customer name, or phone..."
@@ -123,7 +123,7 @@ export default function OrdersPage() {
             />
           </div>
           <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-2 text-sm  "
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
@@ -155,7 +155,7 @@ export default function OrdersPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Customer</label>
               <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                 value={customerId}
                 onChange={(e) => setCustomerId(Number(e.target.value))}
               >
@@ -169,7 +169,7 @@ export default function OrdersPage() {
             <div>
               <label className="mb-1 block text-xs font-medium">Product</label>
               <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                 value={productId}
                 onChange={(e) => setProductId(Number(e.target.value))}
               >
@@ -217,13 +217,13 @@ export default function OrdersPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading orders...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading orders...</Card>
       ) : orders.length === 0 ? (
         <EmptyState title="No orders found" description="No orders matched the active filters." />
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
               <tr>
                 <th className="px-4 py-3">Order #</th>
                 <th className="px-4 py-3">Customer</th>
@@ -234,15 +234,15 @@ export default function OrdersPage() {
                 <th className="px-4 py-3 text-right">Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--border)]">
               {orders.map((o) => (
-                <tr key={o.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-3 font-semibold text-blue-600">
+                <tr key={o.id} className="hover:bg-[var(--surface-muted)]/60">
+                  <td className="px-4 py-3 font-semibold text-[var(--accent)]">
                     <Link href={`/orders/${o.order_number}`}>{o.order_number}</Link>
                   </td>
                   <td className="px-4 py-3">
                     <div>{o.customer_name}</div>
-                    <div className="text-xs text-slate-500">{o.customer_phone}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{o.customer_phone}</div>
                   </td>
                   <td className="px-4 py-3">{o.items_summary}</td>
                   <td className="px-4 py-3 font-medium">Rs. {o.total_amount}</td>
@@ -261,7 +261,7 @@ export default function OrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-mono text-xs">{o.tracking_number || "Pending"}</div>
-                    <div className="text-xs text-slate-500">{o.courier_name || o.delivery_date}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{o.courier_name || o.delivery_date}</div>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link href={`/orders/${o.order_number}`}>

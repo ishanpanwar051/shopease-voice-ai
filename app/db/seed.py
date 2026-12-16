@@ -379,6 +379,7 @@ async def seed_initial_data(db: AsyncSession) -> None:
 
     if settings.app_env.lower() not in ("test", "testing"):
         await _seed_demo_operations_if_empty(db, tenant)
+        await _seed_7day_analytics_series(db, tenant)
 
     await db.commit()
 
@@ -654,3 +655,102 @@ async def _seed_demo_operations_if_empty(db: AsyncSession, tenant: Tenant) -> No
         ]
     )
     logger.info("Seeded realistic demo calls, tickets, and pending HITL refund for '%s'.", tenant.name)
+
+
+async def _seed_7day_analytics_series(db: AsyncSession, tenant: Tenant) -> None:
+    """Populate a smooth 7-day baseline call distribution for visual analytics charts."""
+    exists = await db.scalar(
+        select(CallRecord.id).where(
+            CallRecord.tenant_id == tenant.id,
+            CallRecord.call_sid == "CA_DEMO_1004",
+        )
+    )
+    if exists:
+        return
+
+    custs = list(
+        (
+            await db.execute(
+                select(Customer).where(Customer.tenant_id == tenant.id).order_by(Customer.id.asc())
+            )
+        ).scalars().all()
+    )
+    if not custs:
+        return
+
+    now = datetime.now(timezone.utc)
+    # (sid, days_ago, direction, intent, lang, dur, escalated, csat, summary)
+    samples = [
+        ("CA_DEMO_1004", 6, "inbound", "order_management", "en-IN", 72, False, 4.7, "Confirmed estimated delivery window for ORD-1001."),
+        ("CA_DEMO_1005", 6, "outbound", "order_update", "hi-IN", 58, False, 4.8, "Automated dispatch confirmation sent to Rahul Sharma."),
+        ("CA_DEMO_1006", 5, "inbound", "product_info", "en-IN", 95, False, 4.9, "Shared SonicPods Pro battery specs, ratings, and 1-year warranty."),
+        ("CA_DEMO_1007", 5, "inbound", "delivery_tracking", "hi-IN", 64, False, 4.6, "Provided BlueDart Hub scan location and timestamp."),
+        ("CA_DEMO_1008", 5, "outbound", "csat_survey", "en-IN", 49, False, 5.0, "Post-delivery satisfaction check completed cleanly."),
+        ("CA_DEMO_1009", 4, "inbound", "customer_support", "hi-IN", 79, False, 4.7, "Answered 7-day electronics return policy using Knowledge Base."),
+        ("CA_DEMO_1010", 4, "outbound", "delivery_delay", "en-IN", 67, False, 4.5, "Proactive delivery update shared with customer."),
+        ("CA_DEMO_1011", 3, "inbound", "order_management", "en-IN", 88, False, 4.8, "Updated preferred delivery slot to afternoon window."),
+        ("CA_DEMO_1012", 3, "inbound", "product_info", "hi-IN", 91, False, 4.7, "Explained PulseFit AMOLED watch water resistance & reviews."),
+        ("CA_DEMO_1013", 3, "inbound", "human_handoff", "en-IN", 118, True, 4.1, "Billing invoice correction escalated to live specialist."),
+        ("CA_DEMO_1014", 2, "inbound", "delivery_tracking", "hi-IN", 69, False, 4.9, "Verified courier tracking and expedited option availability."),
+    ]
+    for idx, (sid, days_ago, direction, intent, lang, dur, esc, csat, summary) in enumerate(samples):
+        cust = custs[idx % len(custs)]
+        started = now - timedelta(days=days_ago, hours=1 + (idx % 4))
+        c = CallRecord(
+            tenant_id=tenant.id,
+            call_sid=sid,
+            direction=direction,
+            call_purpose=intent,
+            from_number=cust.phone if direction == "inbound" else "+14155550100",
+            to_number="+14155550100" if direction == "inbound" else cust.phone,
+            customer_id=cust.id,
+            status="transferred" if esc else "completed",
+            duration_seconds=dur,
+            resolved_by_ai=not esc,
+            handoff_required=esc,
+            handoff_reason="Escalated for invoice billing review." if esc else "",
+            language=lang,
+            recording_consent=True,
+            summary=summary,
+            started_at=started,
+            ended_at=started + timedelta(seconds=dur),
+        )
+        db.add(c)
+        await db.flush()
+        db.add_all(
+            [
+                CallTranscript(
+                    tenant_id=tenant.id,
+                    call_id=c.id,
+                    speaker="customer",
+                    text=f"Customer inquiry regarding {intent.replace('_', ' ')}.",
+                    language=lang,
+                    confidence=0.96,
+                    created_at=started + timedelta(seconds=6),
+                ),
+                CallTranscript(
+                    tenant_id=tenant.id,
+                    call_id=c.id,
+                    speaker="ai",
+                    agent_name="human_handoff" if esc else intent,
+                    text=summary,
+                    language=lang,
+                    confidence=0.99,
+                    created_at=started + timedelta(seconds=14),
+                ),
+                CallSummary(
+                    tenant_id=tenant.id,
+                    call_id=c.id,
+                    summary_text=summary,
+                    primary_intent=intent,
+                    sentiment="neutral" if esc else "positive",
+                    csat_score=csat,
+                    resolution_outcome="human_escalated" if esc else "ai_resolved",
+                    created_at=started + timedelta(seconds=dur),
+                ),
+            ]
+        )
+
+    ym = now.strftime("%Y-%m")
+    db.add(UsageRecord(tenant_id=tenant.id, metric_name="calls_count", quantity=float(len(samples)), period_ym=ym))
+    logger.info("Seeded 7-day voice call history (%d additional calls) for '%s'.", len(samples), tenant.name)

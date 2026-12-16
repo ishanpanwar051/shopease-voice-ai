@@ -154,7 +154,7 @@ export default function OrderDetailPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading order details...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading order details...</Card>
       ) : !order ? (
         <EmptyState title="Order not found" description="Unable to find this order in your workspace." />
       ) : (
@@ -164,20 +164,20 @@ export default function OrderDetailPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-semibold">Line Items & Customer</h3>
-                  <p className="text-xs text-slate-500">{order.shipping_address}</p>
+                  <p className="text-xs text-[var(--ink-muted)]">{order.shipping_address}</p>
                 </div>
                 <Badge tone={order.status === "delivered" ? "green" : "blue"}>{order.status}</Badge>
               </div>
               {order.customer && (
-                <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+                <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-sm /50">
                   Customer:{" "}
-                  <Link href={`/customers/${order.customer.id}`} className="font-medium text-blue-600">
+                  <Link href={`/customers/${order.customer.id}`} className="font-medium text-[var(--accent)]">
                     {order.customer.name}
                   </Link>{" "}
                   ({order.customer.phone})
                 </div>
               )}
-              <div className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="mt-4 divide-y divide-[var(--border)]">
                 {order.items.map((it) => (
                   <div key={it.id} className="flex items-center justify-between py-2.5 text-sm">
                     <span>
@@ -191,25 +191,25 @@ export default function OrderDetailPage() {
 
             <Card>
               <div className="mb-3 flex items-center gap-2">
-                <Truck className="h-4 w-4 text-blue-600" />
+                <Truck className="h-4 w-4 text-[var(--accent)]" />
                 <h3 className="text-base font-semibold">Verified Shipment Tracking</h3>
               </div>
               {!order.shipment ? (
-                <p className="text-sm text-slate-500">No courier tracking synced yet.</p>
+                <p className="text-sm text-[var(--ink-muted)]">No courier tracking synced yet.</p>
               ) : (
                 <div className="space-y-3 text-sm">
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <span className="text-xs text-slate-500">Courier & Tracking #</span>
+                      <span className="text-xs text-[var(--ink-muted)]">Courier & Tracking #</span>
                       <p className="font-medium">
                         {order.shipment.courier_name} ·{" "}
                         <span className="font-mono">{order.shipment.tracking_number}</span>
                       </p>
                     </div>
                     <div>
-                      <span className="text-xs text-slate-500">Latest Recorded Location</span>
+                      <span className="text-xs text-[var(--ink-muted)]">Latest Recorded Location</span>
                       <p className="font-medium">{order.shipment.current_location}</p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-[var(--ink-muted)]">
                         Updated:{" "}
                         {order.shipment.last_location_at
                           ? new Date(order.shipment.last_location_at).toLocaleString()
@@ -218,13 +218,13 @@ export default function OrderDetailPage() {
                     </div>
                   </div>
                   {order.shipment.is_delayed && (
-                    <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                    <div className="rounded-md bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                       Delay Alert: {order.shipment.delay_reason || "Courier transit delay reported."}
                     </div>
                   )}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3 ">
                     <div>
-                      <p className="text-xs text-slate-500">Expedited Delivery Eligibility</p>
+                      <p className="text-xs text-[var(--ink-muted)]">Expedited Delivery Eligibility</p>
                       <p className="font-medium">
                         {order.shipment.expedited_available
                           ? order.shipment.expedited_requested
@@ -263,7 +263,7 @@ export default function OrderDetailPage() {
                 <div>
                   <label className="mb-1 block text-xs font-medium">Slot</label>
                   <select
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
                     value={newSlot}
                     onChange={(e) => setNewSlot(e.target.value)}
                   >
@@ -277,7 +277,7 @@ export default function OrderDetailPage() {
                   Update Delivery Window
                 </Button>
               </form>
-              <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="mt-4 border-t border-[var(--border)] pt-4 ">
                 <Button variant="danger" className="w-full" onClick={handleCancel}>
                   Cancel Order
                 </Button>
@@ -286,7 +286,7 @@ export default function OrderDetailPage() {
 
             <Card>
               <div className="mb-3 flex items-center gap-2">
-                <RotateCcw className="h-4 w-4 text-slate-600" />
+                <RotateCcw className="h-4 w-4 text-[var(--ink-muted)]" />
                 <h3 className="text-base font-semibold">Return & Refund Request</h3>
               </div>
               <form onSubmit={handleReturn} className="space-y-3">

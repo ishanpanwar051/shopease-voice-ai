@@ -92,7 +92,7 @@ export default function ProductsPage() {
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-[240px] max-w-md flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
           <Input
             className="pl-9"
             placeholder="Search products by SKU, title, or category..."
@@ -151,7 +151,7 @@ export default function ProductsPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading product catalog...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading product catalog...</Card>
       ) : products.length === 0 ? (
         <EmptyState title="No products found" description="Add your first SKU to populate the catalog." />
       ) : (
@@ -163,22 +163,22 @@ export default function ProductsPage() {
                   <div>
                     <Badge tone="blue">{p.category}</Badge>
                     <h3 className="mt-2 font-semibold">{p.name}</h3>
-                    <p className="font-mono text-xs text-slate-500">{p.sku}</p>
+                    <p className="font-mono text-xs text-[var(--ink-muted)]">{p.sku}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-base font-bold">Rs. {p.price}</p>
-                    <p className="text-xs text-slate-500">{p.stock_qty} in stock</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{p.stock_qty} in stock</p>
                   </div>
                 </div>
-                <p className="mt-3 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
+                <p className="mt-3 line-clamp-2 text-sm text-[var(--ink-muted)] ">
                   {p.description || "Verified ShopEase catalog item."}
                 </p>
               </div>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
+              <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 ">
                 <div className="flex items-center gap-1 text-sm">
                   <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                   <span className="font-semibold">{p.avg_rating.toFixed(1)}</span>
-                  <span className="text-xs text-slate-500">({p.review_count} reviews)</span>
+                  <span className="text-xs text-[var(--ink-muted)]">({p.review_count} reviews)</span>
                 </div>
                 <Link href={`/products/${p.id}`}>
                   <Button variant="outline" className="px-3 py-1 text-xs">

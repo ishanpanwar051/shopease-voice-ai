@@ -107,7 +107,7 @@ export default function TicketsPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-2 text-sm  "
             value={status}
             onChange={(e) => setStatus(e.target.value)}
           >
@@ -118,7 +118,7 @@ export default function TicketsPage() {
             <option value="resolved">Resolved</option>
           </select>
           <select
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-2 text-sm  "
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
           >
@@ -147,7 +147,7 @@ export default function TicketsPage() {
           <h3 className="mb-3 text-base font-semibold">Open Support Ticket</h3>
           <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-3">
             <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
               value={customerId}
               onChange={(e) => setCustomerId(Number(e.target.value))}
             >
@@ -160,7 +160,7 @@ export default function TicketsPage() {
             <Input required placeholder="Ticket Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
             <Input placeholder="Order # (optional)" value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} />
             <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
@@ -170,7 +170,7 @@ export default function TicketsPage() {
               <option value="general">General</option>
             </select>
             <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--ink)]"
               value={newPriority}
               onChange={(e) => setNewPriority(e.target.value)}
             >
@@ -190,7 +190,7 @@ export default function TicketsPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading support tickets...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading support tickets...</Card>
       ) : tickets.length === 0 ? (
         <EmptyState
           title="No support tickets yet"
@@ -199,7 +199,7 @@ export default function TicketsPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
               <tr>
                 <th className="px-4 py-3">Ticket #</th>
                 <th className="px-4 py-3">Customer</th>
@@ -209,10 +209,10 @@ export default function TicketsPage() {
                 <th className="px-4 py-3 text-right">Open</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-[var(--border)]">
               {tickets.map((t) => (
-                <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-3 font-medium text-blue-600">
+                <tr key={t.id} className="hover:bg-[var(--surface-muted)]/60">
+                  <td className="px-4 py-3 font-medium text-[var(--accent)]">
                     <Link href={`/tickets/${t.id}`} className="inline-flex items-center gap-1.5">
                       <LifeBuoy className="h-4 w-4" />
                       {t.ticket_number}
@@ -220,11 +220,11 @@ export default function TicketsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div>{t.customer_name}</div>
-                    <div className="text-xs text-slate-500">{t.customer_phone}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{t.customer_phone}</div>
                   </td>
                   <td className="px-4 py-3">
                     <div>{t.subject}</div>
-                    <div className="text-xs text-slate-500">{t.category}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{t.category}</div>
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone={t.priority === "urgent" || t.priority === "high" ? "red" : "amber"}>

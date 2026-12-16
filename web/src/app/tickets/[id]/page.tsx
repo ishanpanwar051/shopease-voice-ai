@@ -100,7 +100,7 @@ export default function TicketDetailPage() {
         {ticket && (
           <div className="flex items-center gap-2">
             <select
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink)] px-3 py-1.5 text-xs  "
               value={ticket.status}
               onChange={(e) => handleStatusChange(e.target.value)}
             >
@@ -122,28 +122,28 @@ export default function TicketDetailPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading ticket thread...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading ticket thread...</Card>
       ) : !ticket ? (
         <EmptyState title="Ticket not found" description="Unable to locate this support ticket." />
       ) : (
         <div className="space-y-6">
           <Card className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-xs text-slate-500">Customer</p>
+              <p className="text-xs text-[var(--ink-muted)]">Customer</p>
               <p className="font-medium">
                 {ticket.customer?.name} ({ticket.customer?.phone})
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">Category & Priority</p>
+              <p className="text-xs text-[var(--ink-muted)]">Category & Priority</p>
               <p className="font-medium">
                 {ticket.category} · {ticket.priority}
               </p>
             </div>
             {ticket.order_number && (
               <div>
-                <p className="text-xs text-slate-500">Linked Order</p>
-                <Link href={`/orders/${ticket.order_number}`} className="font-semibold text-blue-600">
+                <p className="text-xs text-[var(--ink-muted)]">Linked Order</p>
+                <Link href={`/orders/${ticket.order_number}`} className="font-semibold text-[var(--accent)]">
                   {ticket.order_number}
                 </Link>
               </div>
@@ -156,14 +156,14 @@ export default function TicketDetailPage() {
               {ticket.messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`rounded-lg border p-3 ${
+                  className={`rounded-md border p-3 ${
                     m.is_internal_note
                       ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/40 dark:bg-amber-950/20"
-                      : "border-slate-200 dark:border-slate-800"
+                      : "border-[var(--border)]"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                    <span className="font-semibold text-[var(--ink)]">
                       {m.sender_name} ({m.sender_type})
                     </span>
                     <div className="flex items-center gap-2">
@@ -176,7 +176,7 @@ export default function TicketDetailPage() {
               ))}
             </div>
 
-            <form onSubmit={handleSend} className="mt-5 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <form onSubmit={handleSend} className="mt-5 space-y-3 border-t border-[var(--border)] pt-4 ">
               <div className="flex gap-2">
                 <Input
                   placeholder="Write an agent response or internal escalation note..."
@@ -188,7 +188,7 @@ export default function TicketDetailPage() {
                   Post
                 </Button>
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+              <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
                 <input
                   type="checkbox"
                   checked={internalNote}

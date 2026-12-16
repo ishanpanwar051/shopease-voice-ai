@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Cpu, Database, RefreshCw, Server } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
@@ -65,94 +65,116 @@ export default function MonitoringPage() {
 
   return (
     <SaaSShell
-      title="Infrastructure & Observability"
-      subtitle="Live runtime HTTP telemetry, PostgreSQL pool & slow-query metrics, Redis circuit health, and tenant quotas."
+      title="System Telemetry"
+      subtitle="Runtime HTTP latency & errors, database pools, cache circuits, and tenant rate caps"
     >
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-xs text-slate-500">
-          Prometheus scrape endpoint: <code>/metrics</code> · Readiness probe: <code>/health/ready</code>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <span className="font-mono text-xs text-[var(--ink-muted)]">
+          GET /metrics · GET /health/ready · polling 10s
         </span>
-        <Button variant="outline" className="px-3 py-1.5 text-xs" onClick={loadMetrics}>
+        <Button variant="outline" className="text-xs" onClick={loadMetrics}>
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           Refresh
         </Button>
       </div>
 
       {error && (
-        <Card className="mb-4 border-red-200 bg-red-50 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+        <div className="mb-4 rounded-md border border-red-500/35 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400">
           {error}
-        </Card>
+        </div>
       )}
 
       {!data ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading infrastructure telemetry...</Card>
+        <Card className="py-12 text-center font-mono text-xs text-[var(--ink-muted)]">
+          Loading telemetry...
+        </Card>
       ) : (
         <div className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-4">
-            <Card>
-              <p className="text-xs text-slate-500">HTTP Requests (Worker)</p>
-              <p className="mt-1 text-2xl font-bold">{data.runtime.http_requests_total}</p>
-              <p className="text-xs text-slate-500">5xx Rate: {data.runtime.http_error_rate_pct}%</p>
-            </Card>
-            <Card>
-              <p className="text-xs text-slate-500">LLM Tokens Consumed</p>
-              <p className="mt-1 text-2xl font-bold">{data.runtime.llm_tokens_total}</p>
-              <p className="text-xs text-slate-500">Provider failures: {data.runtime.llm_failures_total}</p>
-            </Card>
-            <Card>
-              <p className="text-xs text-slate-500">Voice Pipeline Failures</p>
-              <p className="mt-1 text-2xl font-bold">{data.runtime.voice_failures_total}</p>
-              <p className="text-xs text-slate-500">
-                Active calls: {data.quotas.tenant_active_voice_calls} / {data.quotas.tenant_max_concurrent_calls}
+          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)] md:grid-cols-4">
+            <div className="border-b border-r border-[var(--border)] p-5 md:border-b-0">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                HTTP Requests
               </p>
-            </Card>
-            <Card>
-              <p className="text-xs text-slate-500">Slow Queries (&gt;= {data.database.slow_query_threshold_ms}ms)</p>
-              <p className="mt-1 text-2xl font-bold">{data.database.slow_queries_observed}</p>
-              <p className="text-xs text-slate-500">Timeout: {data.database.statement_timeout_ms}ms</p>
-            </Card>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
+                {data.runtime.http_requests_total}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                5xx rate {data.runtime.http_error_rate_pct}%
+              </p>
+            </div>
+            <div className="border-b border-[var(--border)] p-5 md:border-b-0 md:border-r">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                LLM Tokens
+              </p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
+                {data.runtime.llm_tokens_total}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                failures {data.runtime.llm_failures_total}
+              </p>
+            </div>
+            <div className="border-r border-[var(--border)] p-5">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Voice Errors
+              </p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
+                {data.runtime.voice_failures_total}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                active {data.quotas.tenant_active_voice_calls} / {data.quotas.tenant_max_concurrent_calls} lines
+              </p>
+            </div>
+            <div className="p-5">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Slow Queries
+              </p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
+                {data.database.slow_queries_observed}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                &gt;= {data.database.slow_query_threshold_ms}ms · cap {data.database.statement_timeout_ms}ms
+              </p>
+            </div>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-5 lg:grid-cols-3">
             <Card>
-              <div className="mb-3 flex items-center gap-2">
-                <Database className="h-4 w-4 text-blue-600" />
-                <h3 className="text-base font-semibold">Database & Replication</h3>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Read Replica</span>
+              <h3 className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Database &amp; Replication
+              </h3>
+              <div className="mt-4 divide-y divide-[var(--border)] text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Read Replica</span>
                   <Badge tone={data.database.read_replica_configured ? "green" : "neutral"}>
                     {data.database.read_replica_configured ? "Dedicated Replica" : "Primary Fallback"}
                   </Badge>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">PgBouncer Pool</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">PgBouncer Pool</span>
                   <Badge tone={data.database.use_pgbouncer ? "green" : "neutral"}>
                     {data.database.use_pgbouncer ? "Enabled" : "SQLAlchemy Pool"}
                   </Badge>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Pool Size</span>
-                  <span className="font-medium">{data.database.pool_size}</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Pool Size</span>
+                  <span className="font-mono font-medium">{data.database.pool_size}</span>
                 </div>
               </div>
             </Card>
 
             <Card>
-              <div className="mb-3 flex items-center gap-2">
-                <Server className="h-4 w-4 text-emerald-600" />
-                <h3 className="text-base font-semibold">Redis & Stampede Cache</h3>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Backend</span>
+              <h3 className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Cache &amp; State Store
+              </h3>
+              <div className="mt-4 divide-y divide-[var(--border)] text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Backend</span>
                   <Badge tone={data.redis_cache.backend === "redis" ? "green" : "amber"}>
                     {data.redis_cache.backend}
                   </Badge>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Circuit Breaker</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Circuit Breaker</span>
                   <Badge
                     tone={
                       data.redis_cache.backend !== "redis"
@@ -169,36 +191,35 @@ export default function MonitoringPage() {
                       : "Closed (Healthy)"}
                   </Badge>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Hits / Misses</span>
-                  <span className="font-medium">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Hits / Misses</span>
+                  <span className="font-mono font-medium">
                     {data.redis_cache.cache_hits} / {data.redis_cache.cache_misses}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Stampede Locks</span>
-                  <span className="font-medium">{data.redis_cache.stampede_locks}</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Stampede Locks</span>
+                  <span className="font-mono font-medium">{data.redis_cache.stampede_locks}</span>
                 </div>
               </div>
             </Card>
 
             <Card>
-              <div className="mb-3 flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-purple-600" />
-                <h3 className="text-base font-semibold">Tenant AI & Voice Quotas</h3>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">AI RPM Limit</span>
-                  <span className="font-medium">{data.quotas.tenant_ai_rpm_limit} req/min</span>
+              <h3 className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                Tenant Fair-Share Quotas
+              </h3>
+              <div className="mt-4 divide-y divide-[var(--border)] text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">AI RPM Limit</span>
+                  <span className="font-mono font-medium">{data.quotas.tenant_ai_rpm_limit} req/min</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Daily Token Budget</span>
-                  <span className="font-medium">{data.quotas.tenant_daily_token_budget}</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Daily Token Budget</span>
+                  <span className="font-mono font-medium">{data.quotas.tenant_daily_token_budget}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Concurrent Call Cap</span>
-                  <span className="font-medium">{data.quotas.tenant_max_concurrent_calls} lines</span>
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-[var(--ink-muted)]">Concurrent Call Cap</span>
+                  <span className="font-mono font-medium">{data.quotas.tenant_max_concurrent_calls} lines</span>
                 </div>
               </div>
             </Card>

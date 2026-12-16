@@ -106,7 +106,7 @@ export default function LiveCallsPage() {
       subtitle="Monitor in-progress calls, human escalation queue, human agent availability, and LiveKit WebRTC rooms."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-xs text-slate-500">
+        <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
           <Radio className="h-4 w-4 text-emerald-500" />
           Auto-refreshing every 8 seconds
         </div>
@@ -130,7 +130,7 @@ export default function LiveCallsPage() {
       <div className="mb-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <div className="mb-3 flex items-center gap-2">
-            <PhoneOutgoing className="h-4 w-4 text-blue-600" />
+            <PhoneOutgoing className="h-4 w-4 text-[var(--accent)]" />
             <h3 className="text-base font-semibold">Trigger Real Outbound Twilio Call</h3>
           </div>
           <form onSubmit={handleOutbound} className="flex flex-wrap gap-2">
@@ -166,9 +166,9 @@ export default function LiveCallsPage() {
             </Button>
           </div>
           {lkResult && (
-            <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/50">
+            <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-xs /50">
               <p className="font-medium">{lkResult.note}</p>
-              <p className="mt-1 font-mono text-slate-500">
+              <p className="mt-1 font-mono text-[var(--ink-muted)]">
                 Room: {lkResult.room_name} {lkResult.livekit_url ? `· ${lkResult.livekit_url}` : ""}
               </p>
             </div>
@@ -180,7 +180,7 @@ export default function LiveCallsPage() {
         <Card className="lg:col-span-2">
           <h3 className="mb-3 text-base font-semibold">Active & Escalated Calls</h3>
           {loading ? (
-            <p className="py-8 text-center text-sm text-slate-500">Loading live call queue...</p>
+            <p className="py-8 text-center text-sm text-[var(--ink-muted)]">Loading live call queue...</p>
           ) : !live || live.active_calls.length === 0 ? (
             <EmptyState
               title="No active calls or pending handoffs"
@@ -189,9 +189,9 @@ export default function LiveCallsPage() {
           ) : (
             <div className="space-y-3">
               {live.active_calls.map((c) => (
-                <div key={c.call_sid} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                <div key={c.call_sid} className="rounded-md border border-[var(--border)] p-4 ">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link href={`/calls/${c.call_sid}`} className="font-mono text-sm font-semibold text-blue-600">
+                    <Link href={`/calls/${c.call_sid}`} className="font-mono text-sm font-semibold text-[var(--accent)]">
                       {c.call_sid}
                     </Link>
                     <div className="flex items-center gap-2">
@@ -201,7 +201,7 @@ export default function LiveCallsPage() {
                       <Badge>{c.direction}</Badge>
                     </div>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-[var(--ink-muted)]">
                     From {c.from_number} to {c.to_number} · {c.language}
                   </p>
                   {c.handoff_reason && (
@@ -219,17 +219,17 @@ export default function LiveCallsPage() {
             <h3 className="text-base font-semibold">Human Handoff Agents</h3>
           </div>
           {!live || live.agents.length === 0 ? (
-            <p className="text-sm text-slate-500">No agents registered yet.</p>
+            <p className="text-sm text-[var(--ink-muted)]">No agents registered yet.</p>
           ) : (
             <div className="space-y-2.5">
               {live.agents.map((a) => (
                 <div
                   key={a.member_id}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800"
+                  className="flex items-center justify-between rounded-md border border-[var(--border)] px-3 py-2 text-sm "
                 >
                   <div>
                     <p className="font-medium">{a.name}</p>
-                    <p className="text-xs text-slate-500">{a.role}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{a.role}</p>
                   </div>
                   <Badge tone={a.is_available ? "green" : "neutral"}>
                     {a.is_available ? "Online" : "Busy"}

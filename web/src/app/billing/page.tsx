@@ -59,32 +59,32 @@ export default function BillingPage() {
       )}
 
       {loading || !billing ? (
-        <Card className="py-12 text-center text-sm text-slate-500">Loading billing & audit logs...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading billing & audit logs...</Card>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
               <div className="flex items-center gap-2">
-                <CreditCard className="h-4 w-4 text-blue-600" />
-                <p className="text-xs text-slate-500">Active Plan ({billing.period_ym})</p>
+                <CreditCard className="h-4 w-4 text-[var(--accent)]" />
+                <p className="text-xs text-[var(--ink-muted)]">Active Plan ({billing.period_ym})</p>
               </div>
               <p className="mt-2 text-2xl font-bold capitalize">{billing.plan_name}</p>
               <Badge tone="green">{billing.status}</Badge>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Monthly Voice Calls</p>
+              <p className="text-xs text-[var(--ink-muted)]">Monthly Voice Calls</p>
               <p className="mt-2 text-2xl font-bold">
                 {billing.usage.calls_count} / {billing.monthly_call_limit}
               </p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Tickets Created</p>
+              <p className="text-xs text-[var(--ink-muted)]">Tickets Created</p>
               <p className="mt-2 text-2xl font-bold">
                 {billing.usage.tickets_created} / {billing.monthly_ticket_limit}
               </p>
             </Card>
             <Card>
-              <p className="text-xs text-slate-500">Automated Follow-Ups</p>
+              <p className="text-xs text-[var(--ink-muted)]">Automated Follow-Ups</p>
               <p className="mt-2 text-2xl font-bold">{billing.usage.automated_followups}</p>
             </Card>
           </div>
@@ -96,7 +96,7 @@ export default function BillingPage() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
+                <thead className="border-b border-[var(--border)] text-xs text-[var(--ink-muted)] ">
                   <tr>
                     <th className="py-2 pr-4">Actor</th>
                     <th className="py-2 pr-4">Action</th>
@@ -104,15 +104,15 @@ export default function BillingPage() {
                     <th className="py-2">Timestamp</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-[var(--border)]">
                   {audits.map((a) => (
                     <tr key={a.id}>
                       <td className="py-2 pr-4 font-medium">{a.actor_name}</td>
                       <td className="py-2 pr-4 font-mono text-xs">{a.action}</td>
-                      <td className="py-2 pr-4 text-xs text-slate-500">
+                      <td className="py-2 pr-4 text-xs text-[var(--ink-muted)]">
                         {a.resource_type}:{a.resource_id}
                       </td>
-                      <td className="py-2 text-xs text-slate-500">
+                      <td className="py-2 text-xs text-[var(--ink-muted)]">
                         {a.created_at ? new Date(a.created_at).toLocaleString() : ""}
                       </td>
                     </tr>

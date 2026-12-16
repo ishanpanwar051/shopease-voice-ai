@@ -158,7 +158,7 @@ export default function SettingsPage() {
       <div className="mb-6 grid gap-6 lg:grid-cols-2">
         <Card>
           <div className="mb-4 flex items-center gap-2">
-            <Settings className="h-5 w-5 text-blue-600" />
+            <Settings className="h-5 w-5 text-[var(--accent)]" />
             <h3 className="text-base font-semibold">Business Profile & RBAC</h3>
           </div>
           <form onSubmit={handleSave} className="space-y-3">
@@ -188,7 +188,7 @@ export default function SettingsPage() {
         <Card>
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-blue-600" />
+              <KeyRound className="h-5 w-5 text-[var(--accent)]" />
               <h3 className="text-base font-semibold">Multi-Factor Authentication (TOTP)</h3>
             </div>
             <Badge tone={profile?.mfa_enabled ? "green" : "amber"}>
@@ -197,7 +197,7 @@ export default function SettingsPage() {
           </div>
           {profile?.mfa_enabled ? (
             <div className="space-y-3 text-sm">
-              <p className="text-slate-600 dark:text-slate-300">
+              <p className="text-[var(--ink-muted)] ">
                 Authenticator TOTP protection is active on your account.
               </p>
               <Button variant="danger" onClick={handleDisableMfa}>
@@ -207,8 +207,8 @@ export default function SettingsPage() {
           ) : mfaSecret ? (
             <form onSubmit={handleEnableMfa} className="space-y-3 text-xs">
               <p>Add this secret to Google Authenticator / 1Password:</p>
-              <div className="rounded bg-slate-100 p-2 font-mono break-all dark:bg-slate-800">{mfaSecret}</div>
-              <p className="truncate text-slate-500">{mfaUri}</p>
+              <div className="rounded bg-[var(--surface-muted)] p-2 font-mono break-all ">{mfaSecret}</div>
+              <p className="truncate text-[var(--ink-muted)]">{mfaUri}</p>
               <div className="flex gap-2">
                 <Input
                   placeholder="Enter 6-digit code"
@@ -232,7 +232,7 @@ export default function SettingsPage() {
         <Card>
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-blue-600" />
+              <Smartphone className="h-4 w-4 text-[var(--accent)]" />
               <h3 className="text-base font-semibold">Active Device Sessions ({sessions.length})</h3>
             </div>
             <Button variant="danger" className="px-3 py-1 text-xs" onClick={handleLogoutAll}>
@@ -242,12 +242,12 @@ export default function SettingsPage() {
           </div>
           <div className="space-y-2.5">
             {sessions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
+              <div key={s.id} className="flex items-center justify-between rounded-md border border-[var(--border)] p-3 text-xs ">
                 <div>
                   <div className="font-semibold">
                     {s.device_label} {s.is_current && <Badge tone="blue">Current</Badge>}
                   </div>
-                  <div className="text-slate-500">IP: {s.ip_address || "local"}</div>
+                  <div className="text-[var(--ink-muted)]">IP: {s.ip_address || "local"}</div>
                 </div>
                 {s.is_revoked ? (
                   <Badge tone="red">Revoked</Badge>
@@ -268,10 +268,10 @@ export default function SettingsPage() {
           </div>
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {history.map((h) => (
-              <div key={h.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/50">
+              <div key={h.id} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs /50">
                 <div>
                   <span className="font-medium">{h.ip_address || "local"}</span>
-                  <span className="ml-2 text-slate-500">{h.reason}</span>
+                  <span className="ml-2 text-[var(--ink-muted)]">{h.reason}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   {h.suspicious && <Badge tone="red">Suspicious IP</Badge>}
