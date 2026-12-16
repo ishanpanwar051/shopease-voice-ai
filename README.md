@@ -1,5 +1,9 @@
 # ShopEase — AI Autonomous Voice Calling & Customer Support SaaS
 
+> **Live Demo:** https://shopease-voice-ai.vercel.app  
+> **Backend API & Swagger Docs:** https://shopease-voice-api.vercel.app/docs *(Health: `/health`)*  
+> **Demo Sign-In:** `admin@shopease.local` / `shopease-dev-admin` — or click **Get started** to create a fresh isolated store workspace. *(Public deployment runs on serverless ephemeral SQLite + deterministic tool fallback mode with no private telephony/LLM billing keys exposed.)*
+
 A multi-tenant, production-oriented **AI Autonomous Voice Calling & Customer Support SaaS Platform** built with **FastAPI**, **Next.js (TypeScript + Tailwind + Recharts)**, **LangGraph (7 Agents / 15+ Tools)**, **Twilio**, **Deepgram**, **ElevenLabs**, **LiveKit**, **Qdrant**, **PostgreSQL**, **Redis**, and **Celery** — optimized to run smoothly even on an **8GB RAM laptop**.
 
 ---

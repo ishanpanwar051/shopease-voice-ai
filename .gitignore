@@ -37,5 +37,8 @@ web/.next/
 web/out/
 .vscode/
 .idea/
+.vercel/
+.vercel_api/
+.hf_deploy/
 .DS_Store
 Thumbs.db
