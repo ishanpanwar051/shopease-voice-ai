@@ -203,3 +203,65 @@ async def test_e1_mfa_lockout_reset_password_and_seven_role_rbac(client):
             "/auth/login", json={"username": "ro_user", "password": "NewStrongPassword123!"}
         )
     ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_e1_serverless_ephemeral_sqlite_cross_container_hydration(client, monkeypatch):
+    """Verify signed cookies/JWTs survive across cold serverless containers when running ephemeral /tmp SQLite."""
+    from sqlalchemy import delete, select
+    from app.db.database import get_session_factory
+    from app.db.models import AgentConfiguration, RefreshTokenRecord, Subscription, Tenant, TenantMember, User, UserSession
+    from app.services.auth_service import get_state_store
+
+    monkeypatch.setenv("VERCEL", "1")
+    signup = await client.post(
+        "/auth/signup",
+        json={
+            "business_name": "Serverless Shop",
+            "full_name": "Priya Serverless",
+            "email": "priya.sv@example.com",
+            "username": "priya_sv",
+            "password": "StrongPassword123!",
+        },
+    )
+    assert signup.status_code == 201
+    csrf_val = client.cookies.get("shopease_csrf")
+    refresh_val = client.cookies.get("shopease_refresh")
+    assert csrf_val and refresh_val and refresh_val.startswith("sv1.")
+
+    # Simulate request routing to a second cold serverless container (wipe container-local SQLite user/session rows)
+    factory = get_session_factory()
+    async with factory() as db:
+        uid = await db.scalar(select(User.id).where(User.username == "priya_sv"))
+        assert uid is not None
+        await db.execute(delete(RefreshTokenRecord))
+        await db.execute(delete(UserSession))
+        await db.execute(delete(TenantMember).where(TenantMember.user_id == uid))
+        await db.execute(delete(AgentConfiguration).where(AgentConfiguration.business_name == "Serverless Shop"))
+        await db.execute(delete(Subscription).where(Subscription.tenant_id == signup.json()["tenant_id"]))
+        await db.execute(delete(User).where(User.id == uid))
+        await db.execute(delete(Tenant).where(Tenant.id == signup.json()["tenant_id"]))
+        await db.commit()
+
+    # Container 2 hydrates user/tenant/session cleanly from verified JWT without 401 redirect loop
+    me_res = await client.get("/auth/me")
+    assert me_res.status_code == 200, me_res.text
+    assert me_res.json()["username"] == "priya_sv"
+    assert me_res.json()["tenant_id"] == signup.json()["tenant_id"]
+
+    # Wipe DB rows again and verify /auth/refresh rotates cleanly across a cold container too
+    async with factory() as db:
+        await db.execute(delete(RefreshTokenRecord))
+        await db.execute(delete(UserSession))
+        await db.commit()
+
+    rot_res = await client.post("/auth/refresh", headers={"X-CSRF-Token": csrf_val})
+    assert rot_res.status_code == 200, rot_res.text
+    assert (await client.get("/auth/me")).status_code == 200
+
+    # Explicit logout must still revoke the session cleanly
+    new_csrf = client.cookies.get("shopease_csrf")
+    logout_res = await client.post("/auth/logout", headers={"X-CSRF-Token": new_csrf})
+    assert logout_res.status_code == 200
+    get_state_store()._memory_store.clear()  # cleanup memory cache state
+

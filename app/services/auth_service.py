@@ -2,9 +2,11 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import asyncio
 import hashlib
 import hmac
 import logging
+import os
 import secrets
 import uuid
 from argon2 import PasswordHasher
@@ -13,17 +15,20 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.db.database import get_db
 from app.db.models import (
     DEFAULT_TENANT_ID,
+    AgentConfiguration,
     AuthActionToken,
     AuditLog,
     LoginAttempt,
     Notification,
     RefreshTokenRecord,
+    Subscription,
     Tenant,
     TenantMember,
     User,
@@ -33,6 +38,15 @@ from app.services.state_store import get_state_store
 
 logger = logging.getLogger(__name__)
 _argon2 = PasswordHasher()
+_HYDRATE_LOCK = asyncio.Lock()
+
+
+def _is_ephemeral_serverless_sqlite(settings: Settings) -> bool:
+    """Return True only when running SQLite inside ephemeral /tmp serverless containers."""
+    url = (settings.database_url or "").strip().lower()
+    return url.startswith("sqlite") and (
+        "////tmp/" in url or ":///tmp/" in url or os.environ.get("VERCEL") == "1"
+    )
 
 ACCESS_COOKIE_NAME = "shopease_access"
 REFRESH_COOKIE_NAME = "shopease_refresh"
@@ -176,6 +190,9 @@ def create_access_token(
     user_id: str = "",
     session_id: str = "",
     settings: Settings | None = None,
+    tenant_name: str = "",
+    email: str = "",
+    full_name: str = "",
 ) -> str:
     """Issue a short-lived signed JWT access token scoped to user + tenant + role + session."""
     cfg = settings or get_settings()
@@ -193,7 +210,133 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
+    if tenant_name:
+        payload["tname"] = tenant_name
+    if email:
+        payload["email"] = email
+    if full_name:
+        payload["fname"] = full_name
     return jwt.encode(payload, cfg.jwt_secret_key, algorithm=cfg.jwt_algorithm)
+
+
+def _create_refresh_secret(
+    user: User,
+    tenant_id: str,
+    tenant_name: str,
+    role: str,
+    session_id: str,
+    family_id: str,
+    settings: Settings,
+) -> str:
+    """Issue opaque refresh secret on persistent DBs, or signed JWT fallback on ephemeral serverless SQLite."""
+    if not _is_ephemeral_serverless_sqlite(settings):
+        return secrets.token_urlsafe(48)
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(days=settings.refresh_token_expire_days)
+    token = jwt.encode(
+        {
+            "sub": user.username,
+            "uid": user.id,
+            "tid": tenant_id,
+            "tname": tenant_name,
+            "email": user.email,
+            "fname": user.full_name,
+            "role": normalize_role(role),
+            "sid": session_id,
+            "fid": family_id,
+            "typ": "refresh",
+            "jti": secrets.token_hex(12),
+            "iat": int(now.timestamp()),
+            "exp": int(expire.timestamp()),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    return f"sv1.{token}"
+
+
+async def _ensure_serverless_principal(
+    db: AsyncSession,
+    *,
+    username: str,
+    user_id: str,
+    tenant_id: str,
+    tenant_name: str,
+    email: str,
+    full_name: str,
+    role: str,
+    session_id: str,
+    expires_at: datetime | None = None,
+) -> None:
+    """Hydrate tenant, user, membership, and session rows into container-local /tmp SQLite from verified JWT claims."""
+    async with _HYDRATE_LOCK:
+        try:
+            tenant = await db.scalar(select(Tenant).where(Tenant.id == tenant_id))
+            if tenant is None:
+                slug_base = "".join(ch if ch.isalnum() else "-" for ch in (tenant_name or tenant_id).lower()).strip("-") or "workspace"
+                tenant = Tenant(
+                    id=tenant_id,
+                    name=tenant_name or "ShopEase Workspace",
+                    slug=f"{slug_base[:60]}-{tenant_id[:6]}",
+                    plan="starter",
+                    status="active",
+                )
+                db.add(tenant)
+                await db.flush()
+                db.add(AgentConfiguration(tenant_id=tenant.id, business_name=tenant.name))
+                db.add(
+                    Subscription(
+                        tenant_id=tenant.id,
+                        plan_name="starter",
+                        monthly_call_limit=500,
+                        monthly_ticket_limit=1000,
+                    )
+                )
+
+            user = await db.scalar(select(User).where(User.username == username))
+            if user is None:
+                norm_role = normalize_role(role or "business_owner")
+                user = User(
+                    id=user_id or str(uuid.uuid4()),
+                    username=username,
+                    email=(email or f"{username}@shopease.local").lower(),
+                    full_name=full_name or username,
+                    hashed_password=hash_password(secrets.token_urlsafe(24)),
+                    role=norm_role,
+                    is_active=True,
+                    email_verified=True,
+                )
+                db.add(user)
+                await db.flush()
+
+            membership = await resolve_user_membership(db, user, tenant.id)
+            if membership is None:
+                norm_role = normalize_role(role or user.role or "business_owner")
+                db.add(
+                    TenantMember(
+                        tenant_id=tenant.id,
+                        user_id=user.id,
+                        role=norm_role,
+                        is_available=True,
+                    )
+                )
+                await db.flush()
+
+            if session_id:
+                sess = await db.scalar(select(UserSession).where(UserSession.id == session_id))
+                if sess is None:
+                    db.add(
+                        UserSession(
+                            id=session_id,
+                            tenant_id=tenant.id,
+                            user_id=user.id,
+                            device_label="Serverless Web Session",
+                            expires_at=expires_at or (datetime.now(timezone.utc) + timedelta(days=7)),
+                        )
+                    )
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
 
 
 def create_mfa_challenge_token(user_id: str, settings: Settings | None = None) -> str:
@@ -401,6 +544,7 @@ async def issue_session_tokens(
 ) -> tuple[str, str, str, UserSession]:
     """Create persistent UserSession + rotating refresh token family + access JWT."""
     now = datetime.now(timezone.utc)
+    tenant_name = await db.scalar(select(Tenant.name).where(Tenant.id == tenant_id)) or ""
     session = UserSession(
         tenant_id=tenant_id,
         user_id=user.id,
@@ -412,8 +556,10 @@ async def issue_session_tokens(
     db.add(session)
     await db.flush()
 
-    raw_refresh = secrets.token_urlsafe(48)
     family_id = str(uuid.uuid4())
+    raw_refresh = _create_refresh_secret(
+        user, tenant_id, tenant_name, role, session.id, family_id, settings
+    )
     db.add(
         RefreshTokenRecord(
             session_id=session.id,
@@ -431,6 +577,9 @@ async def issue_session_tokens(
         user_id=user.id,
         session_id=session.id,
         settings=settings,
+        tenant_name=tenant_name,
+        email=user.email,
+        full_name=user.full_name,
     )
     csrf_token = secrets.token_urlsafe(24)
     return access, raw_refresh, csrf_token, session
@@ -446,14 +595,88 @@ async def rotate_refresh_token(
     rec = await db.scalar(
         select(RefreshTokenRecord).where(RefreshTokenRecord.token_hash == token_hash)
     )
+    now = datetime.now(timezone.utc)
     if rec is None:
+        if _is_ephemeral_serverless_sqlite(settings) and raw_refresh_token.startswith("sv1."):
+            try:
+                rpayload = jwt.decode(
+                    raw_refresh_token[4:], settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
+                )
+            except jwt.PyJWTError as exc:
+                raise HTTPException(status_code=401, detail="Invalid refresh token.") from exc
+            if rpayload.get("typ") != "refresh" or not rpayload.get("sub") or not rpayload.get("tid"):
+                raise HTTPException(status_code=401, detail="Invalid refresh token.")
+            sid = str(rpayload.get("sid") or "")
+            if sid and await get_state_store().get_json(f"revoked_sess:{sid}"):
+                raise HTTPException(status_code=401, detail="Session expired or revoked.")
+            if sid:
+                existing_sess = await db.scalar(select(UserSession).where(UserSession.id == sid))
+                if existing_sess is not None and existing_sess.is_revoked:
+                    raise HTTPException(status_code=401, detail="Session expired or revoked.")
+            await _ensure_serverless_principal(
+                db,
+                username=str(rpayload["sub"]),
+                user_id=str(rpayload.get("uid") or ""),
+                tenant_id=str(rpayload["tid"]),
+                tenant_name=str(rpayload.get("tname") or ""),
+                email=str(rpayload.get("email") or ""),
+                full_name=str(rpayload.get("fname") or ""),
+                role=str(rpayload.get("role") or "business_owner"),
+                session_id=sid,
+            )
+            user = await db.scalar(select(User).where(User.username == str(rpayload["sub"])))
+            membership = (
+                await resolve_user_membership(db, user, str(rpayload["tid"]))
+                if user is not None
+                else None
+            )
+            if user is None or not user.is_active or membership is None:
+                raise HTTPException(status_code=401, detail="Session user inactive or missing.")
+            tenant, role = membership
+            family_id = str(rpayload.get("fid") or uuid.uuid4())
+            new_refresh = _create_refresh_secret(
+                user, tenant.id, tenant.name, role, sid, family_id, settings
+            )
+            if sid:
+                try:
+                    db.add_all(
+                        [
+                            RefreshTokenRecord(
+                                session_id=sid,
+                                family_id=family_id,
+                                token_hash=token_hash,
+                                is_used=True,
+                                expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+                            ),
+                            RefreshTokenRecord(
+                                session_id=sid,
+                                family_id=family_id,
+                                token_hash=hash_opaque_token(new_refresh),
+                                expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+                            ),
+                        ]
+                    )
+                    await db.commit()
+                except IntegrityError:
+                    await db.rollback()
+            new_access = create_access_token(
+                subject=user.username,
+                role=role,
+                tenant_id=tenant.id,
+                user_id=user.id,
+                session_id=sid,
+                settings=settings,
+                tenant_name=tenant.name,
+                email=user.email,
+                full_name=user.full_name,
+            )
+            return new_access, new_refresh, secrets.token_urlsafe(24), user, tenant, role, sid
         raise HTTPException(status_code=401, detail="Invalid refresh token.")
 
     session = await db.scalar(select(UserSession).where(UserSession.id == rec.session_id))
     if session is None:
         raise HTTPException(status_code=401, detail="Session does not exist.")
 
-    now = datetime.now(timezone.utc)
     if rec.is_used or rec.is_revoked:
         # Refresh token reuse detected -> revoke entire family & kill session immediately
         await db.execute(
@@ -496,7 +719,9 @@ async def rotate_refresh_token(
     # Rotate: mark current token used and insert new token in same family
     rec.is_used = True
     session.last_seen_at = now
-    new_refresh = secrets.token_urlsafe(48)
+    new_refresh = _create_refresh_secret(
+        user, tenant.id, tenant.name, role, session.id, rec.family_id, settings
+    )
     db.add(
         RefreshTokenRecord(
             session_id=session.id,
@@ -514,6 +739,9 @@ async def rotate_refresh_token(
         user_id=user.id,
         session_id=session.id,
         settings=settings,
+        tenant_name=tenant.name,
+        email=user.email,
+        full_name=user.full_name,
     )
     new_csrf = secrets.token_urlsafe(24)
     return new_access, new_refresh, new_csrf, user, tenant, role, session.id
@@ -611,12 +839,16 @@ async def get_current_tenant_context(
     if payload.get("typ") not in (None, "access"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
 
+    serverless_sqlite = _is_ephemeral_serverless_sqlite(settings)
     session_id = str(payload.get("sid") or "")
     if session_id:
         if await get_state_store().get_json(f"revoked_sess:{session_id}"):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked.")
         sess = await db.scalar(select(UserSession).where(UserSession.id == session_id))
-        if sess is None or sess.is_revoked:
+        if sess is None:
+            if not serverless_sqlite:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or revoked.")
+        elif sess.is_revoked:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired or revoked.")
 
     username = payload.get("sub")
@@ -624,6 +856,24 @@ async def get_current_tenant_context(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload.")
 
     user = await db.scalar(select(User).where(User.username == username))
+    if serverless_sqlite and (
+        user is None
+        or await resolve_user_membership(db, user, payload.get("tid")) is None
+        or (session_id and await db.scalar(select(UserSession).where(UserSession.id == session_id)) is None)
+    ):
+        await _ensure_serverless_principal(
+            db,
+            username=str(username),
+            user_id=str(payload.get("uid") or ""),
+            tenant_id=str(payload.get("tid") or DEFAULT_TENANT_ID),
+            tenant_name=str(payload.get("tname") or ""),
+            email=str(payload.get("email") or ""),
+            full_name=str(payload.get("fname") or ""),
+            role=str(payload.get("role") or "business_owner"),
+            session_id=session_id,
+        )
+        user = await db.scalar(select(User).where(User.username == username))
+
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
 

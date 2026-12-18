@@ -56,18 +56,28 @@ export function getCsrfToken(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+let _refreshInFlight: Promise<boolean> | null = null;
+
 async function tryRefreshSession(): Promise<boolean> {
-  try {
-    const csrf = getCsrfToken();
-    const res = await fetch("/auth/refresh", {
-      method: "POST",
-      credentials: "include",
-      headers: csrf ? { "X-CSRF-Token": csrf } : {},
-    });
-    return res.ok;
-  } catch {
-    return false;
+  if (_refreshInFlight) {
+    return _refreshInFlight;
   }
+  _refreshInFlight = (async () => {
+    try {
+      const csrf = getCsrfToken();
+      const res = await fetch("/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+        headers: csrf ? { "X-CSRF-Token": csrf } : {},
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      _refreshInFlight = null;
+    }
+  })();
+  return _refreshInFlight;
 }
 
 export async function apiRequest<T>(
