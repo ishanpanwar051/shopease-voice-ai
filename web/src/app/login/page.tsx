@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Moon, ShieldCheck, Sun } from "lucide-react";
 import { BrandMark } from "@/components/SaaSShell";
-import { loginWorkspace, verifyMfaLogin } from "@/lib/api";
+import { loginWorkspace, signupWorkspace, verifyMfaLogin } from "@/lib/api";
 import { toFriendlyError } from "@/lib/format";
 import { useTheme } from "@/components/ThemeProvider";
 import { Button, Input } from "@/components/ui";
@@ -21,6 +21,28 @@ export default function LoginPage() {
   const [mfaCode, setMfaCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  async function handleDemoLaunch() {
+    setError("");
+    setDemoLoading(true);
+    try {
+      const rand = Math.random().toString(36).slice(2, 8);
+      const pw = `Demo!${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}${rand}`;
+      await signupWorkspace({
+        business_name: `Demo Store ${rand.toUpperCase()}`,
+        full_name: "Demo Reviewer",
+        email: `demo.${rand}@shopease.local`,
+        username: `demo_${rand}`,
+        password: pw,
+      });
+      router.push("/dashboard");
+    } catch (err) {
+      setError(toFriendlyError(err, "Could not launch the demo workspace. Please try again."));
+    } finally {
+      setDemoLoading(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -159,9 +181,26 @@ export default function LoginPage() {
                   </button>
                 </div>
               </div>
-              <Button variant="primary" type="submit" className="w-full" disabled={loading}>
+              <Button variant="primary" type="submit" className="w-full" disabled={loading || demoLoading}>
                 {loading ? "Signing in..." : "Sign in"}
               </Button>
+              <div className="relative flex items-center py-0.5">
+                <div className="flex-grow border-t border-[var(--border)]" />
+                <span className="mx-2 text-[11px] text-[var(--ink-muted)]">or</span>
+                <div className="flex-grow border-t border-[var(--border)]" />
+              </div>
+              <Button
+                variant="outline"
+                type="button"
+                className="w-full"
+                disabled={loading || demoLoading}
+                onClick={handleDemoLaunch}
+              >
+                {demoLoading ? "Launching demo store..." : "Launch Instant Demo Store"}
+              </Button>
+              <p className="text-center text-[11px] text-[var(--ink-muted)]">
+                Creates an isolated preview workspace — no signup form needed.
+              </p>
             </form>
           ) : (
             <form onSubmit={handleMfaSubmit} className="mt-5 space-y-4">
