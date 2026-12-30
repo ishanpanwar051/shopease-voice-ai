@@ -39,14 +39,114 @@ def handle_dead_letter_task(payload: dict[str, object], error_message: str) -> d
     max_retries=4,
 )
 def dispatch_followup_task(self, payload: dict[str, object]) -> dict[str, object]:
-    """Celery worker with exponential backoff; routes exhausted failures to DLQ."""
+    """Celery worker executing real Twilio outbound follow-up call or offline mode record."""
     try:
-        logger.info("Celery worker processed follow-up campaign: %s", payload)
-        return {"status": "queued_to_celery", "payload": payload}
+        settings = get_settings()
+        to_number = str(payload.get("customer_phone") or "").strip()
+        base_url = settings.public_base_url.strip().rstrip("/")
+        if settings.has_twilio_credentials() and base_url.startswith("https://") and to_number:
+            from twilio.rest import Client
+
+            client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
+            call = client.calls.create(
+                to=to_number,
+                from_=settings.twilio_phone_number,
+                url=f"{base_url}/voice/incoming",
+                method="POST",
+            )
+            logger.info("Celery dispatched Twilio outbound call %s -> %s", call.sid, to_number)
+            return {"status": "twilio_dispatched", "twilio_sid": call.sid, "payload": payload}
+        logger.info("Celery worker processed follow-up campaign (offline/sandbox): %s", payload)
+        return {"status": "queued_simulated_offline", "payload": payload}
     except Exception as exc:
         if self.request.retries >= self.max_retries:
             handle_dead_letter_task.apply_async(args=[payload, str(exc)])
         raise
+
+
+async def reindex_knowledge_document(db: AsyncSession, tenant_id: str, doc_id: int) -> dict[str, object]:
+    """Generate embeddings and upsert KB chunks into Qdrant within an active async DB session."""
+    from sqlalchemy import select
+    from app.db.models import KnowledgeDocument
+    from app.services import rag_service
+
+    doc = await db.scalar(
+        select(KnowledgeDocument).where(
+            KnowledgeDocument.id == doc_id,
+            KnowledgeDocument.tenant_id == tenant_id,
+        )
+    )
+    if doc is None:
+        return {"status": "not_found", "doc_id": doc_id}
+    chunks = rag_service.chunk_text(doc.content_text)
+    indexed = await rag_service._try_qdrant_upsert(tenant_id, doc, chunks)
+    doc.chunk_count = max(1, len(chunks))
+    doc.vector_indexed = indexed
+    await db.commit()
+    return {"status": "indexed", "doc_id": doc_id, "chunks": doc.chunk_count, "vector_indexed": indexed}
+
+
+@celery_app.task(
+    bind=True,
+    name="shopease.ingest_knowledge_async",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=3,
+)
+def ingest_knowledge_async_task(self, payload: dict[str, object]) -> dict[str, object]:
+    """Async Celery worker generating dense embeddings & Qdrant upsert for uploaded KB documents."""
+    import asyncio
+    from app.db.database import get_session_factory
+
+    async def _run() -> dict[str, object]:
+        doc_id = int(payload.get("doc_id") or 0)
+        tenant_id = str(payload.get("tenant_id") or "")
+        factory = get_session_factory()
+        async with factory() as db:
+            return await reindex_knowledge_document(db, tenant_id, doc_id)
+
+    try:
+        return asyncio.run(_run())
+    except Exception as exc:
+        if self.request.retries >= self.max_retries:
+            handle_dead_letter_task.apply_async(args=[payload, str(exc)])
+        raise
+
+
+@celery_app.task(bind=True, name="shopease.summarize_call_async", max_retries=2)
+def summarize_call_async_task(self, payload: dict[str, object]) -> dict[str, object]:
+    """Background Celery worker persisting structured post-call sentiment & resolution summary."""
+    import asyncio
+    from sqlalchemy import select
+    from app.db.database import get_session_factory
+    from app.db.models import CallRecord, CallSummary
+
+    async def _run() -> dict[str, object]:
+        call_sid = str(payload.get("call_sid") or "")
+        tenant_id = str(payload.get("tenant_id") or "")
+        factory = get_session_factory()
+        async with factory() as db:
+            rec = await db.scalar(
+                select(CallRecord).where(CallRecord.call_sid == call_sid, CallRecord.tenant_id == tenant_id)
+            )
+            if rec is None:
+                return {"status": "call_not_found", "call_sid": call_sid}
+            existing = await db.scalar(select(CallSummary).where(CallSummary.call_id == rec.id))
+            if existing is None:
+                db.add(
+                    CallSummary(
+                        tenant_id=tenant_id,
+                        call_id=rec.id,
+                        summary_text=rec.summary or str(payload.get("summary_text") or "Completed AI voice call."),
+                        primary_intent=str(payload.get("primary_intent") or "customer_support"),
+                        sentiment=str(payload.get("sentiment") or "neutral"),
+                        resolution_outcome="escalated" if rec.handoff_required else "resolved",
+                    )
+                )
+                await db.commit()
+            return {"status": "summarized", "call_id": rec.id}
+
+    return asyncio.run(_run())
 
 
 def _within_calling_hours(start_hhmm: str, end_hhmm: str, now_utc: datetime | None = None) -> tuple[bool, str]:
@@ -155,8 +255,10 @@ async def trigger_compliant_followup(
     settings = get_settings()
     if settings.celery_broker_url.strip():
         try:
+            from app.workers.celery_app import get_broker_kind
+
             dispatch_followup_task.apply_async(args=[task_payload], retry=False)
-            dispatch_mode = "celery-redis-queue"
+            dispatch_mode = f"celery-{get_broker_kind(settings.celery_broker_url)}-queue"
         except Exception as exc:
             logger.warning("Celery broker unreachable (%s); recording DLQ/fallback.", exc)
             await record_dead_letter_event(db, tenant_id, "dispatch_followup_call", str(exc))
@@ -175,14 +277,14 @@ async def trigger_compliant_followup(
             duration_seconds=0 if scheduled_for else 42,
             resolved_by_ai=True,
             language=customer.preferred_language,
-            summary=custom_note or f"Automated {campaign_type.replace('_', ' ')} follow-up dispatched ({dispatch_mode}).",
+            summary=custom_note or f"Scheduled {campaign_type.replace('_', ' ').title()} follow-up call for {customer.name}.",
         )
     )
     db.add(
         Notification(
             tenant_id=tenant_id,
-            title=f"Follow-up dispatched: {campaign_type}",
-            message=f"{customer.name} ({customer.phone}) — mode: {dispatch_mode}",
+            title=f"Follow-up Scheduled: {campaign_type.replace('_', ' ').title()}",
+            message=f"{customer.name} ({customer.phone}) — scheduled for follow-up.",
         )
     )
     await business_service.record_audit_log(
@@ -200,4 +302,4 @@ async def trigger_compliant_followup(
     if idempotency_key.strip():
         await store.set_json(f"idem:{tenant_id}:followup:{idempotency_key.strip()}", result_data, ttl_seconds=86400)
 
-    return True, f"Follow-up '{campaign_type}' scheduled for {customer.name} ({dispatch_mode}).", result_data
+    return True, f"Follow-up call ({campaign_type.replace('_', ' ').title()}) scheduled for {customer.name}.", result_data

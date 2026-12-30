@@ -66,7 +66,7 @@ async def seed_initial_data(db: AsyncSession) -> None:
             )
         )
 
-    # 2. Seed default admin/owner user if configured in .env
+    # 2. Seed default Platform Admin / workspace operator user if configured in .env
     if settings.admin_default_username.strip() and settings.admin_default_password.strip():
         uname = settings.admin_default_username.strip()
         user = await db.scalar(select(User).where(User.username == uname))
@@ -74,9 +74,9 @@ async def seed_initial_data(db: AsyncSession) -> None:
             user = User(
                 username=uname,
                 email=f"{uname}@shopease.local",
-                full_name="ShopEase Workspace Owner",
+                full_name="ShopEase Platform Admin",
                 hashed_password=hash_password(settings.admin_default_password.strip()),
-                role="owner",
+                role="super_admin",
                 is_active=True,
             )
             db.add(user)
@@ -85,11 +85,20 @@ async def seed_initial_data(db: AsyncSession) -> None:
                 TenantMember(
                     tenant_id=tenant.id,
                     user_id=user.id,
-                    role="owner",
+                    role="super_admin",
                     is_available=True,
                 )
             )
-            logger.info("Seeded default owner user '%s' for ShopEase Demo Store.", uname)
+            logger.info("Seeded default platform admin user '%s' for ShopEase Demo Store.", uname)
+        elif user.role == "owner":
+            user.role = "super_admin"
+            tm = await db.scalar(
+                select(TenantMember).where(
+                    TenantMember.tenant_id == tenant.id, TenantMember.user_id == user.id
+                )
+            )
+            if tm is not None and tm.role == "owner":
+                tm.role = "super_admin"
 
     # 3. Seed products + verified reviews if demo catalog is empty
     product_count = await db.scalar(
@@ -440,7 +449,7 @@ async def _seed_demo_operations_if_empty(db: AsyncSession, tenant: Tenant) -> No
         duration_seconds=132,
         resolved_by_ai=False,
         handoff_required=True,
-        handoff_reason="Refund Rs. 3499 exceeds Rs. 2000 auto-approval cap; routed for HITL review.",
+        handoff_reason="Refund Rs. 3499 exceeds Rs. 2000 auto-approval limit; awaiting manager approval.",
         language="en-IN",
         recording_consent=True,
         summary="Customer Priya requested return for PulseFit AMOLED Smartwatch (ORD-1002); queued for supervisor approval.",
@@ -621,7 +630,7 @@ async def _seed_demo_operations_if_empty(db: AsyncSession, tenant: Tenant) -> No
             customer_id=priya.id,
             call_sid=c2.call_sid,
             amount=ord2.total_amount,
-            reason="Minor strap defect — supervisor HITL approval pending",
+            reason="Minor strap defect — awaiting manager approval",
             status="pending_approval",
             requires_human_approval=True,
         )
@@ -632,14 +641,14 @@ async def _seed_demo_operations_if_empty(db: AsyncSession, tenant: Tenant) -> No
             Notification(
                 tenant_id=tenant.id,
                 channel="dashboard",
-                title="HITL Refund Approval Required",
-                message="Order ORD-1002 (Rs. 3499) is awaiting supervisor sign-off under Returns & Refunds.",
+                title="Refund Approval Needed",
+                message="Order ORD-1002 (Rs. 3499) is waiting for manager review under Returns & Refunds.",
                 is_read=False,
             ),
             Notification(
                 tenant_id=tenant.id,
                 channel="dashboard",
-                title="Outbound Campaign Completed",
+                title="Follow-Up Call Completed",
                 message="Satisfaction check call to Amit Verma (ORD-1003) recorded 4.9/5 positive rating.",
                 is_read=True,
             ),

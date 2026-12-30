@@ -169,3 +169,79 @@ async def test_phase6_full_tenant_isolation_and_rbac_audit(client):
         assert res.status_code == 200
         assert res.json()["dispatch_mode"] == "celery-redis-queue"
         mock_celery.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_phase4e_metering_cost_and_subscription_quota_enforcement(client):
+    """Verify per-turn latency/cost metering surfaces in AI Insights & Billing and Subscription limits enforce HTTP 429."""
+    from sqlalchemy import select
+    from app.db.database import get_session_factory
+    from app.db.models import Subscription, Tenant
+
+    # Reuse signup helper cleanly on an isolated quota tenant
+    hdr = await _signup_headers(client, "quota-shop-4e", "quota_owner")
+
+    # Run a simulator turn -> meters tokens, TTS chars, latency & USD spend
+    sim = await client.post(
+        "/api/simulator/turn",
+        headers=hdr,
+        json={"caller_phone": "+919876543210", "message": "What is your refund policy?"},
+    )
+    assert sim.status_code == 200
+    sim_data = sim.json()
+    assert sim_data["latency_ms"] >= 0.0
+    assert sim_data["confidence"] >= 0.5
+
+    insights = (await client.get("/api/analytics/ai-insights", headers=hdr)).json()
+    assert insights["total_estimated_cost_usd"] > 0.0
+    assert insights["avg_ai_latency_ms"] >= 0.0
+    assert insights["monthly_llm_tokens"] > 0
+    assert insights["monthly_tts_characters"] > 0
+
+    billing = (await client.get("/api/billing", headers=hdr)).json()
+    assert billing["estimated_cost_usd"] > 0.0
+    assert billing["usage"]["llm_tokens"] > 0
+    assert billing["usage"]["tts_characters"] > 0
+    assert billing["call_utilization_pct"] >= 0.0
+
+    # Set tight subscription caps (monthly_call_limit=1, monthly_ticket_limit=1) -> enforce 429 cleanly
+    ws = (await client.get("/api/workspace", headers=hdr)).json()
+    tid = ws["id"]
+    factory = get_session_factory()
+    async with factory() as db:
+        sub = await db.scalar(select(Subscription).where(Subscription.tenant_id == tid))
+        if sub is None:
+            sub = Subscription(tenant_id=tid, plan_name="starter", status="active")
+            db.add(sub)
+        sub.monthly_call_limit = 1
+        sub.monthly_ticket_limit = 1
+        await db.commit()
+
+    cust = (
+        await client.post(
+            "/api/customers",
+            headers=hdr,
+            json={"name": "Meter Buyer", "phone": "+919800001122"},
+        )
+    ).json()
+    t1 = await client.post(
+        "/api/tickets",
+        headers=hdr,
+        json={"customer_id": cust["id"], "subject": "Ticket 1", "message": "First issue"},
+    )
+    assert t1.status_code == 201
+    t2 = await client.post(
+        "/api/tickets",
+        headers=hdr,
+        json={"customer_id": cust["id"], "subject": "Ticket 2", "message": "Over quota"},
+    )
+    assert t2.status_code == 429
+
+    # Simulator already recorded 1 call -> automated followup call exceeds monthly_call_limit=1 -> 429
+    fu = await client.post(
+        "/api/campaigns/followup",
+        headers=hdr,
+        json={"customer_id": cust["id"], "campaign_type": "order_update", "respect_calling_hours": False},
+    )
+    assert fu.status_code == 429
+

@@ -36,15 +36,41 @@ async def test_e6_prometheus_metrics_and_infra_dashboard_endpoint(client, admin_
     assert snap["llm_tokens_total"] >= 125
     assert snap["voice_failures_total"] >= 1
 
-    # Protected /api/v1/infra/metrics requires auth & returns full infra snapshot
+    # Protected /api/v1/infra/metrics requires platform:superadmin role & returns full infra snapshot
     unauth = await client.get("/api/v1/infra/metrics")
     assert unauth.status_code == 401
+
+    # Standard merchant business owner must be denied platform infra telemetry (403)
+    merchant_signup = await client.post(
+        "/auth/signup",
+        json={
+            "business_name": "E6 Merchant RBAC Store",
+            "full_name": "Merchant Owner",
+            "email": "e6_merchant_owner@example.com",
+            "username": "e6_merchant_owner",
+            "password": "StrongPassword!123",
+        },
+    )
+    assert merchant_signup.status_code == 201
+    merchant_headers = {"Authorization": f"Bearer {merchant_signup.json()['access_token']}"}
+    client.cookies.clear()
+    merchant_denied = await client.get("/api/v1/infra/metrics", headers=merchant_headers)
+    assert merchant_denied.status_code == 403
 
     infra = await client.get("/api/v1/infra/metrics", headers=admin_headers)
     assert infra.status_code == 200
     payload = infra.json()
     for section in ("runtime", "database", "redis_cache", "quotas"):
         assert section in payload
+
+    # Platform admin sees admin flag on /api/integrations while merchant does not
+    admin_int = await client.get("/api/integrations", headers=admin_headers)
+    assert admin_int.status_code == 200
+    assert admin_int.json()["is_platform_admin"] is True
+
+    merchant_int = await client.get("/api/integrations", headers=merchant_headers)
+    assert merchant_int.status_code == 200
+    assert merchant_int.json()["is_platform_admin"] is False
 
 
 @pytest.mark.asyncio

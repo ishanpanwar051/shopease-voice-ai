@@ -6,6 +6,7 @@ import { LifeBuoy, Plus } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatCategoryLabel, formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface TicketRow {
   id: number;
@@ -51,7 +52,7 @@ export default function TicketsPage() {
       const data = await apiRequest<TicketRow[]>(`/api/tickets?${params.toString()}`);
       setTickets(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load tickets.");
+      setError(toFriendlyError(err, "We couldn't load support tickets. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -93,7 +94,7 @@ export default function TicketsPage() {
       setShowCreate(false);
       await loadTickets();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create ticket.");
+      setError(toFriendlyError(err, "We couldn't create that ticket. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -102,7 +103,7 @@ export default function TicketsPage() {
   return (
     <SaaSShell
       title="Support Tickets"
-      subtitle="Human & AI-generated tickets, SLA priorities, internal notes, and resolution tracking."
+      subtitle="Track customer support requests, priorities, internal team notes, and resolutions."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -123,6 +124,7 @@ export default function TicketsPage() {
             onChange={(e) => setPriority(e.target.value)}
           >
             <option value="">All priorities</option>
+            <option value="critical">Critical</option>
             <option value="urgent">Urgent</option>
             <option value="high">High</option>
             <option value="medium">Medium</option>
@@ -178,6 +180,7 @@ export default function TicketsPage() {
               <option value="medium">Medium</option>
               <option value="high">High</option>
               <option value="urgent">Urgent</option>
+              <option value="critical">Critical</option>
             </select>
             <Input required placeholder="Initial issue note" value={message} onChange={(e) => setMessage(e.target.value)} />
             <div className="md:col-span-3 flex justify-end">
@@ -199,7 +202,7 @@ export default function TicketsPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-3">Ticket #</th>
                 <th className="px-4 py-3">Customer</th>
@@ -224,20 +227,20 @@ export default function TicketsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <div>{t.subject}</div>
-                    <div className="text-xs text-[var(--ink-muted)]">{t.category}</div>
+                    <div className="text-xs text-[var(--ink-muted)]">{formatCategoryLabel(t.category)}</div>
                   </td>
                   <td className="px-4 py-3">
                     <Badge tone={t.priority === "urgent" || t.priority === "high" ? "red" : "amber"}>
-                      {t.priority}
+                      {formatStatusLabel(t.priority)}
                     </Badge>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone={t.status === "resolved" ? "green" : "blue"}>{t.status}</Badge>
+                    <Badge tone={t.status === "resolved" ? "green" : "blue"}>{formatStatusLabel(t.status)}</Badge>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link href={`/tickets/${t.id}`}>
                       <Button variant="outline" className="px-3 py-1 text-xs">
-                        Thread
+                        View
                       </Button>
                     </Link>
                   </td>

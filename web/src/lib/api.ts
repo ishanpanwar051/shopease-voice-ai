@@ -23,6 +23,7 @@ export interface TokenResponse extends UserProfile {
 
 export interface AnalyticsSummary {
   tenant_name: string;
+  voice_mode?: "live" | "demo";
   total_calls: number;
   inbound_calls: number;
   outbound_calls: number;
@@ -110,7 +111,7 @@ export async function apiRequest<T>(
     if (refreshed) {
       return apiRequest<T>(path, options, true);
     }
-    throw new Error("Unauthorized");
+    throw new Error("Your session has expired. Please sign in again.");
   }
 
   const data = await res.json().catch(() => ({}));
@@ -118,7 +119,17 @@ export async function apiRequest<T>(
     const detail = Array.isArray(data.detail)
       ? data.detail.map((d: { msg?: string }) => d.msg || JSON.stringify(d)).join(", ")
       : data.detail;
-    throw new Error(detail || (res.status === 401 ? "Unauthorized" : `Request failed (${res.status})`));
+    if (res.status >= 500) {
+      throw new Error(detail || "We couldn't connect to this service. Please try again.");
+    }
+    throw new Error(
+      detail ||
+        (res.status === 401
+          ? "Your session has expired. Please sign in again."
+          : res.status === 403
+          ? "You don't have permission to perform this action."
+          : "Unable to complete that request. Please try again.")
+    );
   }
   return data as T;
 }

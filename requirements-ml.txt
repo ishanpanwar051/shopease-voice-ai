@@ -1,0 +1,18 @@
+# Optional ML / NLP / MLOps dependencies for ShopEase Customer Intelligence Platform.
+# Core FastAPI/voice runtime stays slim in requirements.txt.
+# On low-RAM / CPU laptops, install PyTorch CPU first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# Then install this file:
+#   pip install -r requirements-ml.txt
+
+pandas>=2.2.0,<3.0.0
+scipy>=1.13.0,<2.0.0
+scikit-learn>=1.5.0,<2.0.0
+xgboost>=2.1.0,<3.0.0
+lightgbm>=4.5.0,<5.0.0
+shap>=0.46.0,<1.0.0
+joblib>=1.4.0,<2.0.0
+mlflow-skinny>=2.17.0,<4.0.0
+alembic>=1.13.0,<2.0.0
+transformers>=4.46.0,<6.0.0
+sentencepiece>=0.2.0,<1.0.0

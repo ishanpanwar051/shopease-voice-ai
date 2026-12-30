@@ -29,7 +29,13 @@ from app.config import Settings, get_settings
 from app.db.database import get_db, get_session_factory
 from app.db.models import DEFAULT_TENANT_ID, AgentConfiguration, CallRecord
 from app.services import business_service
-from app.services.auth_service import TenantContext, get_current_tenant_context
+from app.services.auth_service import (
+    TenantContext,
+    create_ws_stream_token,
+    decode_ws_stream_token,
+    get_current_tenant_context,
+    require_permissions,
+)
 from app.services.llm_service import LLMService
 from app.services.state_store import get_state_store
 from app.services.stt_service import SpeechToTextService, detect_language_hint, mulaw_rms_energy
@@ -80,15 +86,26 @@ def _resolve_base_url(request: Request, settings: Settings) -> str:
     return f"{proto}://{host}".rstrip("/")
 
 
+async def _resolve_tenant_voice_id(
+    db: AsyncSession, tenant_id: str, settings: Settings
+) -> str:
+    """Resolve tenant's configured ElevenLabs voice ID with global fallback."""
+    cfg_voice = await db.scalar(
+        select(AgentConfiguration.voice_id).where(AgentConfiguration.tenant_id == tenant_id)
+    )
+    return (cfg_voice or "").strip() or settings.elevenlabs_voice_id
+
+
 async def _speak_or_play(
     target: VoiceResponse | Gather,
     text: str,
     language: str,
     tts_service: TextToSpeechService,
     base_url: str,
+    voice_id_override: str = "",
 ) -> bool:
     """Use ElevenLabs <Play> audio if configured; return True when Twilio <Say> fallback was used."""
-    tts = await tts_service.synthesize(text)
+    tts = await tts_service.synthesize(text, voice_id_override=voice_id_override)
     if not tts.used_fallback and tts.audio_id and base_url:
         target.play(f"{base_url}/voice/audio/{tts.audio_id}")
         return False
@@ -114,6 +131,33 @@ def _build_speech_gather(action: str = "/voice/respond") -> Gather:
     )
 
 
+async def _resolve_tenant_by_called_number(
+    db: AsyncSession, to_number: str, call_sid: str = ""
+) -> str:
+    """Resolve tenant workspace from existing CallRecord or dialed inbound DID number."""
+    if call_sid and call_sid != "unknown":
+        existing_tid = await db.scalar(
+            select(CallRecord.tenant_id).where(CallRecord.call_sid == call_sid)
+        )
+        if existing_tid:
+            return str(existing_tid)
+
+    cleaned = (to_number or "").strip()
+    if cleaned and cleaned != "unknown":
+        digits = "".join(ch for ch in cleaned if ch.isdigit())
+        cfgs = (
+            await db.execute(
+                select(AgentConfiguration).where(AgentConfiguration.inbound_phone_number != "")
+            )
+        ).scalars().all()
+        for cfg in cfgs:
+            num = cfg.inbound_phone_number.strip()
+            num_digits = "".join(ch for ch in num if ch.isdigit())
+            if num == cleaned or (len(digits) >= 10 and len(num_digits) >= 10 and digits[-10:] == num_digits[-10:]):
+                return cfg.tenant_id
+    return DEFAULT_TENANT_ID
+
+
 @router.post("/incoming", dependencies=[Depends(verify_twilio_signature)])
 async def handle_incoming_call(
     request: Request,
@@ -129,9 +173,17 @@ async def handle_incoming_call(
     Logs call in DB and starts either Twilio Media Streams WebSocket or conversational <Gather>.
     """
     try:
-        logger.info("Incoming call | CallSid=%s | From=%s | To=%s | Status=%s", CallSid, From, To, CallStatus)
+        tenant_id = await _resolve_tenant_by_called_number(db, To, CallSid)
+        logger.info(
+            "Incoming call | CallSid=%s | From=%s | To=%s | Tenant=%s | Status=%s",
+            CallSid,
+            From,
+            To,
+            tenant_id,
+            CallStatus,
+        )
         store = get_state_store()
-        active_key = f"voice_active:{DEFAULT_TENANT_ID}"
+        active_key = f"voice_active:{tenant_id}"
         active_map = await store.get_json(active_key) or {"calls": []}
         active_calls = [c for c in list(active_map.get("calls", [])) if c != CallSid]
         if len(active_calls) >= settings.tenant_max_concurrent_calls:
@@ -147,27 +199,28 @@ async def handle_incoming_call(
         await store.set_json(active_key, {"calls": active_calls}, ttl_seconds=1800)
 
         call_record = await business_service.get_or_create_call_record(
-            db, call_sid=CallSid, direction="inbound", from_number=From, to_number=To
+            db, call_sid=CallSid, direction="inbound", from_number=From, to_number=To, tenant_id=tenant_id
         )
         base_url = _resolve_base_url(request, settings)
 
         response = VoiceResponse()
         if settings.use_media_streams and base_url.startswith("https://"):
-            ws_url = base_url.replace("https://", "wss://", 1) + "/voice/media-stream"
+            ws_token = create_ws_stream_token(tenant_id, CallSid, settings)
+            ws_url = base_url.replace("https://", "wss://", 1) + f"/voice/media-stream?token={ws_token}"
             response.say(
                 "Namaste! Welcome to ShopEase AI support. Connecting live voice stream.",
                 voice=VOICE_NAME,
                 language="en-IN",
             )
             connect = Connect()
-            connect.append(Stream(url=ws_url))
+            stream = Stream(url=ws_url)
+            stream.parameter(name="ws_token", value=ws_token)
+            connect.append(stream)
             response.append(connect)
             return _xml_response(response)
 
         agent_cfg = await db.scalar(
-            select(AgentConfiguration).where(
-                AgentConfiguration.tenant_id == (call_record.tenant_id or DEFAULT_TENANT_ID)
-            )
+            select(AgentConfiguration).where(AgentConfiguration.tenant_id == tenant_id)
         )
         greeting_en = (
             agent_cfg.greeting_en
@@ -186,13 +239,26 @@ async def handle_incoming_call(
             )
         )
         await business_service.append_transcript(
-            db, call_id=call_record.id, speaker="ai", agent_name="supervisor", text=greeting_en, language="en-IN"
+            db,
+            call_id=call_record.id,
+            speaker="ai",
+            agent_name="supervisor",
+            text=greeting_en,
+            language="en-IN",
+            tenant_id=tenant_id,
         )
 
         respond_url = _respond_url(base_url)
         gather = _build_speech_gather(respond_url)
         tts = TextToSpeechService(settings)
-        used_fallback = await _speak_or_play(gather, greeting_en, "en-IN", tts, base_url)
+        tenant_voice_id = (
+            agent_cfg.voice_id.strip()
+            if agent_cfg and agent_cfg.voice_id.strip()
+            else settings.elevenlabs_voice_id
+        )
+        used_fallback = await _speak_or_play(
+            gather, greeting_en, "en-IN", tts, base_url, voice_id_override=tenant_voice_id
+        )
         if used_fallback:
             gather.say(greeting_hi, voice=VOICE_NAME, language="hi-IN")
         response.append(gather)
@@ -232,8 +298,9 @@ async def handle_voice_turn(
         base_url = _resolve_base_url(request, settings)
         respond_url = _respond_url(base_url)
         customer_phone = To if From == settings.twilio_phone_number else From
+        tenant_id = await _resolve_tenant_by_called_number(db, To, CallSid)
         call_record = await business_service.get_or_create_call_record(
-            db, call_sid=CallSid, direction="inbound", from_number=From, to_number=To
+            db, call_sid=CallSid, direction="inbound", from_number=From, to_number=To, tenant_id=tenant_id
         )
         state_store = get_state_store()
         state_key = f"call_state:{CallSid}"
@@ -249,7 +316,10 @@ async def handle_voice_turn(
             elif digit in MENU_RESPONSES:
                 en_msg, hi_msg = MENU_RESPONSES[digit]
                 gather = _build_speech_gather(respond_url)
-                used_fallback = await _speak_or_play(gather, en_msg, "en-IN", tts, base_url)
+                tenant_voice_id = await _resolve_tenant_voice_id(db, tenant_id, settings)
+                used_fallback = await _speak_or_play(
+                    gather, en_msg, "en-IN", tts, base_url, voice_id_override=tenant_voice_id
+                )
                 if used_fallback:
                     gather.say(hi_msg, voice=VOICE_NAME, language="hi-IN")
                 response.append(gather)
@@ -303,6 +373,7 @@ async def handle_voice_turn(
             text=stt.text,
             language=stt.language,
             confidence=stt.confidence,
+            tenant_id=tenant_id,
         )
 
         orchestrator = VoiceAgentOrchestrator(state_store=state_store)
@@ -312,6 +383,7 @@ async def handle_voice_turn(
             caller_phone=customer_phone,
             user_message=stt.text,
             language=stt.language,
+            tenant_id=tenant_id,
         )
 
         await business_service.append_transcript(
@@ -321,6 +393,16 @@ async def handle_voice_turn(
             agent_name=turn.agent_name,
             text=turn.reply_text,
             language=turn.language,
+            tenant_id=tenant_id,
+        )
+
+        await business_service.record_turn_metering(
+            db,
+            call_sid=CallSid,
+            tenant_id=tenant_id,
+            latency_ms=turn.latency_ms,
+            llm_tokens=turn.tokens_used,
+            tts_chars=len(turn.reply_text),
         )
 
         # 4. Human Handoff routing
@@ -333,7 +415,10 @@ async def handle_voice_turn(
                 handoff_reason=turn.handoff_reason,
                 summary=f"Escalated to human agent: {turn.handoff_reason}",
             )
-            await _speak_or_play(response, turn.reply_text, turn.language, tts, base_url)
+            tenant_voice_id = await _resolve_tenant_voice_id(db, tenant_id, settings)
+            await _speak_or_play(
+                response, turn.reply_text, turn.language, tts, base_url, voice_id_override=tenant_voice_id
+            )
             if settings.human_support_phone_number.strip():
                 response.dial(settings.human_support_phone_number.strip())
             else:
@@ -342,7 +427,10 @@ async def handle_voice_turn(
 
         # 5. Continue conversation loop
         gather = _build_speech_gather(respond_url)
-        used_fallback = await _speak_or_play(gather, turn.reply_text, turn.language, tts, base_url)
+        tenant_voice_id = await _resolve_tenant_voice_id(db, tenant_id, settings)
+        used_fallback = await _speak_or_play(
+            gather, turn.reply_text, turn.language, tts, base_url, voice_id_override=tenant_voice_id
+        )
         followup = "Is there anything else I can help you with?" if turn.language == "en-IN" else "क्या मैं आपकी कोई और मदद कर सकता हूँ?"
         if used_fallback:
             gather.say(followup, voice=VOICE_NAME, language=turn.language)
@@ -389,45 +477,48 @@ async def make_outgoing_call(
     payload: OutgoingCallRequest,
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("voice:outbound")),
 ) -> dict[str, str]:
     """Initiate an authenticated outgoing call via Twilio REST API and log it in DB."""
+    ok_q, msg_q = await business_service.check_subscription_quota(db, ctx.tenant_id, "calls_count")
+    if not ok_q:
+        raise HTTPException(status_code=429, detail=msg_q)
     if not settings.has_twilio_credentials():
         raise HTTPException(
             status_code=400,
-            detail=(
-                "Twilio credentials are missing. Set TWILIO_ACCOUNT_SID, "
-                "TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in .env."
-            ),
+            detail="Phone calling is not connected yet. Complete the setup to start receiving and making calls.",
         )
 
     base_url = settings.public_base_url.strip().rstrip("/")
     if not base_url.startswith("https://"):
         raise HTTPException(
             status_code=400,
-            detail="PUBLIC_BASE_URL must be a public HTTPS URL in .env.",
+            detail="Your live calling address is not configured yet. Please complete phone setup in Connected Services.",
         )
 
     try:
-        client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
-        try:
-            call = client.calls.create(
-                to=payload.to_number,
-                from_=settings.twilio_phone_number,
-                url=f"{base_url}/voice/incoming",
-                method="POST",
-                status_callback=f"{base_url}/voice/status",
-                status_callback_method="POST",
-            )
-        except TwilioRestException as exc:
-            if "limited parameter access" not in (exc.msg or "").lower():
-                raise
-            logger.warning("Twilio trial blocked status_callback; retrying with minimal parameters.")
-            call = client.calls.create(
-                to=payload.to_number,
-                from_=settings.twilio_phone_number,
-                url=f"{base_url}/voice/incoming",
-            )
+        def _create_twilio_call():
+            client = Client(settings.twilio_account_sid, settings.twilio_auth_token)
+            try:
+                return client.calls.create(
+                    to=payload.to_number,
+                    from_=settings.twilio_phone_number,
+                    url=f"{base_url}/voice/incoming",
+                    method="POST",
+                    status_callback=f"{base_url}/voice/status",
+                    status_callback_method="POST",
+                )
+            except TwilioRestException as exc:
+                if "limited parameter access" not in (exc.msg or "").lower():
+                    raise
+                logger.warning("Twilio trial blocked status_callback; retrying with minimal parameters.")
+                return client.calls.create(
+                    to=payload.to_number,
+                    from_=settings.twilio_phone_number,
+                    url=f"{base_url}/voice/incoming",
+                )
+
+        call = await asyncio.to_thread(_create_twilio_call)
         await business_service.get_or_create_call_record(
             db,
             call_sid=call.sid,
@@ -505,13 +596,17 @@ async def process_audio_turn(
     text_override: str = Form(default=""),
     caller_phone: str = Form(default="+919876543210"),
     call_sid: str = Form(default="API-AUDIO-TEST"),
+    ctx: TenantContext = Depends(require_permissions("voice:outbound")),
     db: AsyncSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
     """
-    End-to-end Phase 2-4 pipeline test endpoint:
+    End-to-end Phase 2-4 pipeline endpoint (tenant-authenticated):
     Audio (Deepgram/Whisper STT) -> LangGraph Multi-Agent -> ElevenLabs TTS.
     """
+    ok_q, msg_q = await business_service.check_subscription_quota(db, ctx.tenant_id, "calls_count")
+    if not ok_q:
+        raise HTTPException(status_code=429, detail=msg_q)
     stt_service = SpeechToTextService(settings)
     if audio is not None:
         raw_bytes = await audio.read()
@@ -546,8 +641,18 @@ async def process_audio_turn(
         caller_phone=caller_phone,
         user_message=stt.text,
         language=stt.language,
+        tenant_id=ctx.tenant_id,
     )
-    tts = await TextToSpeechService(settings).synthesize(turn.reply_text)
+    tenant_voice_id = await _resolve_tenant_voice_id(db, ctx.tenant_id, settings)
+    tts = await TextToSpeechService(settings).synthesize(turn.reply_text, voice_id_override=tenant_voice_id)
+    await business_service.record_turn_metering(
+        db,
+        call_sid=call_sid,
+        tenant_id=ctx.tenant_id,
+        latency_ms=turn.latency_ms,
+        llm_tokens=turn.tokens_used,
+        tts_chars=len(turn.reply_text),
+    )
     base_url = _resolve_base_url(request, settings)
     audio_url = f"{base_url}/voice/audio/{tts.audio_id}" if tts.audio_id else ""
 
@@ -569,10 +674,20 @@ async def process_audio_turn(
 async def twilio_media_stream(websocket: WebSocket) -> None:
     """
     Real-time Twilio Media Streams WebSocket (Phase 2).
-    Detects voice activity (VAD), silence completion, and caller barge-in interruptions.
+    Requires signed ws_stream JWT (?token=... or Twilio customParameters.ws_token),
+    detects voice activity (VAD), silence completion, and caller barge-in interruptions.
     """
     await websocket.accept()
     settings = get_settings()
+    query_tok = websocket.query_params.get("token", "").strip()
+    verified_tenant_id = ""
+    if query_tok:
+        claims = decode_ws_stream_token(query_tok, settings)
+        if claims is None:
+            await websocket.close(code=4401, reason="Invalid Media Stream token.")
+            return
+        verified_tenant_id = str(claims["tid"])
+
     stt_service = SpeechToTextService(settings)
     tts_service = TextToSpeechService(settings)
     orchestrator = VoiceAgentOrchestrator()
@@ -597,9 +712,24 @@ async def twilio_media_stream(websocket: WebSocket) -> None:
                 call_sid = start_meta.get("callSid", call_sid)
                 custom_params = start_meta.get("customParameters", {})
                 caller_phone = custom_params.get("from", "")
-                logger.info("Media stream started | StreamSid=%s | CallSid=%s", stream_sid, call_sid)
+                ws_param_tok = str(custom_params.get("ws_token", "")).strip()
+                if not verified_tenant_id:
+                    claims = decode_ws_stream_token(ws_param_tok, settings) if ws_param_tok else None
+                    if claims is None:
+                        await websocket.close(code=4401, reason="Missing or invalid Media Stream token.")
+                        return
+                    verified_tenant_id = str(claims["tid"])
+                logger.info(
+                    "Media stream started | StreamSid=%s | CallSid=%s | Tenant=%s",
+                    stream_sid,
+                    call_sid,
+                    verified_tenant_id,
+                )
 
             elif event_type == "media":
+                if not verified_tenant_id:
+                    await websocket.close(code=4401, reason="Unauthenticated Media Stream frame.")
+                    return
                 payload_b64 = event.get("media", {}).get("payload", "")
                 chunk = base64.b64decode(payload_b64) if payload_b64 else b""
                 energy = mulaw_rms_energy(chunk)
@@ -616,8 +746,8 @@ async def twilio_media_stream(websocket: WebSocket) -> None:
                 elif is_speaking:
                     silent_frames += 1
                     audio_buffer.extend(chunk)
-                    # ~25 frames (~500ms) of trailing silence triggers utterance processing
-                    if silent_frames >= 25 and len(audio_buffer) >= 1600:
+                    # ~16 frames (~320ms) of trailing silence lowers end-to-end voice turnaround latency
+                    if silent_frames >= 16 and len(audio_buffer) >= 1200:
                         utterance = bytes(audio_buffer)
                         audio_buffer.clear()
                         is_speaking = False
@@ -633,8 +763,14 @@ async def twilio_media_stream(websocket: WebSocket) -> None:
                                     caller_phone=caller_phone,
                                     user_message=stt.text,
                                     language=detect_language_hint(stt.text),
+                                    tenant_id=verified_tenant_id,
                                 )
-                            tts = await tts_service.synthesize(turn.reply_text, output_format="ulaw_8000")
+                                tenant_voice_id = await _resolve_tenant_voice_id(db, verified_tenant_id, settings)
+                            tts = await tts_service.synthesize(
+                                turn.reply_text,
+                                output_format="ulaw_8000",
+                                voice_id_override=tenant_voice_id,
+                            )
                             if not tts.used_fallback and tts.audio_bytes and stream_sid:
                                 ai_playing = True
                                 encoded = base64.b64encode(tts.audio_bytes).decode("ascii")

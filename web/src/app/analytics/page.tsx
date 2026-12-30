@@ -17,6 +17,7 @@ import { Bell, Send } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface AIInsights {
   ai_vs_human: { name: string; value: number }[];
@@ -27,6 +28,12 @@ interface AIInsights {
   avg_resolution_seconds: number;
   csat_average: number | null;
   failed_ai_count: number;
+  avg_ai_latency_ms?: number;
+  avg_transcript_confidence?: number | null;
+  total_estimated_cost_usd?: number;
+  cost_per_call_usd?: number;
+  monthly_llm_tokens?: number;
+  monthly_tts_characters?: number;
 }
 
 interface NotificationRow {
@@ -73,13 +80,13 @@ export default function AnalyticsPage() {
       setInsights(ins);
       setNotifications(notifs);
       setCustomers(custs);
-      if (custs.length > 0 && !customerId) setCustomerId(custs[0].id);
+      if (custs.length > 0) setCustomerId((prev) => prev || custs[0].id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load AI analytics.");
+      setError(toFriendlyError(err, "We couldn't load support insights right now. Please try again."));
     } finally {
       setLoading(false);
     }
-  }, [customerId]);
+  }, []);
 
   useEffect(() => {
     loadAll();
@@ -106,16 +113,20 @@ export default function AnalyticsPage() {
       setCustomNote("");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Follow-up blocked or failed.");
+      setError(toFriendlyError(err, "We couldn't schedule that follow-up call. Please try again."));
     } finally {
       setSending(false);
     }
   }
 
+  const sentimentChartData = insights
+    ? insights.sentiment_breakdown.map((s) => ({ ...s, name: formatStatusLabel(s.name) }))
+    : [];
+
   return (
     <SaaSShell
-      title="AI Analytics & Automated Follow-ups"
-      subtitle="AI vs human resolution trends, sentiment analysis, delivery complaints, and automated follow-up campaigns."
+      title="Support Insights & Follow-Ups"
+      subtitle="See how customer calls are resolved, monitor satisfaction trends, and schedule proactive callbacks."
     >
       {notice && (
         <Card className="mb-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
@@ -129,12 +140,12 @@ export default function AnalyticsPage() {
       )}
 
       {loading || !insights ? (
-        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading AI analytics...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading support insights...</Card>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
-              <p className="text-xs text-[var(--ink-muted)]">Avg Resolution Time</p>
+              <p className="text-xs text-[var(--ink-muted)]">Average Call Length</p>
               <p className="mt-1 text-2xl font-bold">{insights.avg_resolution_seconds}s</p>
             </Card>
             <Card>
@@ -142,20 +153,43 @@ export default function AnalyticsPage() {
               <p className="mt-1 text-2xl font-bold">{insights.delivery_complaints_count}</p>
             </Card>
             <Card>
-              <p className="text-xs text-[var(--ink-muted)]">Failed / Missed AI Calls</p>
+              <p className="text-xs text-[var(--ink-muted)]">Missed / Unanswered Calls</p>
               <p className="mt-1 text-2xl font-bold">{insights.failed_ai_count}</p>
             </Card>
             <Card>
-              <p className="text-xs text-[var(--ink-muted)]">CSAT Average</p>
+              <p className="text-xs text-[var(--ink-muted)]">Customer Satisfaction</p>
               <p className="mt-1 text-2xl font-bold">
-                {insights.csat_average !== null ? `${insights.csat_average}/5` : "N/A"}
+                {insights.csat_average !== null ? `${insights.csat_average}/5` : "No ratings yet"}
+              </p>
+            </Card>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <p className="text-xs text-[var(--ink-muted)]">Speech Clarity</p>
+              <p className="mt-1 text-xl font-bold">
+                {insights.avg_transcript_confidence != null
+                  ? `${Math.round(insights.avg_transcript_confidence * 100)}%`
+                  : "No calls yet"}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs text-[var(--ink-muted)]">Estimated Monthly Spend</p>
+              <p className="mt-1 text-xl font-bold">
+                ${(insights.total_estimated_cost_usd ?? 0).toFixed(4)}
+              </p>
+            </Card>
+            <Card>
+              <p className="text-xs text-[var(--ink-muted)]">Average Cost per Call</p>
+              <p className="mt-1 text-xl font-bold">
+                ${(insights.cost_per_call_usd ?? 0).toFixed(4)}
               </p>
             </Card>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
-              <h3 className="mb-3 text-base font-semibold">AI vs Human Resolution</h3>
+              <h3 className="mb-3 text-base font-semibold">Call Resolution Breakdown</h3>
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={insights.ai_vs_human}>
@@ -170,12 +204,12 @@ export default function AnalyticsPage() {
             </Card>
 
             <Card>
-              <h3 className="mb-3 text-base font-semibold">Call Sentiment Distribution</h3>
+              <h3 className="mb-3 text-base font-semibold">Customer Mood on Calls</h3>
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={insights.sentiment_breakdown} dataKey="value" nameKey="name" outerRadius={85} label>
-                      {insights.sentiment_breakdown.map((entry, idx) => (
+                    <Pie data={sentimentChartData} dataKey="value" nameKey="name" outerRadius={85} label>
+                      {sentimentChartData.map((entry, idx) => (
                         <Cell key={entry.name} fill={COLORS[idx % COLORS.length]} />
                       ))}
                     </Pie>
@@ -188,7 +222,7 @@ export default function AnalyticsPage() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
-              <h3 className="mb-3 text-base font-semibold">Schedule Compliant Follow-Up</h3>
+              <h3 className="mb-3 text-base font-semibold">Schedule Follow-Up Call</h3>
               <form onSubmit={handleFollowup} className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <select
@@ -208,10 +242,10 @@ export default function AnalyticsPage() {
                     onChange={(e) => setCampaignType(e.target.value)}
                   >
                     <option value="order_update">Order Update Call</option>
-                    <option value="delivery_delay">Delivery Delay Alert</option>
-                    <option value="refund_followup">Return / Refund Follow-up</option>
-                    <option value="csat_survey">CSAT Survey</option>
-                    <option value="scheduled_callback">Scheduled Callback</option>
+                    <option value="delivery_delay">Delivery Delay Update</option>
+                    <option value="refund_followup">Return or Refund Follow-Up</option>
+                    <option value="csat_survey">Satisfaction Feedback Call</option>
+                    <option value="scheduled_callback">Customer Callback</option>
                   </select>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -221,13 +255,13 @@ export default function AnalyticsPage() {
                     onChange={(e) => setOrderNumber(e.target.value)}
                   />
                   <Input
-                    placeholder="Schedule timestamp (blank = immediate)"
+                    placeholder="Call time (leave blank to call now)"
                     value={scheduledFor}
                     onChange={(e) => setScheduledFor(e.target.value)}
                   />
                 </div>
                 <Input
-                  placeholder="Campaign note / callback reason"
+                  placeholder="Call note or callback reason"
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
                 />
@@ -237,11 +271,11 @@ export default function AnalyticsPage() {
                     checked={respectHours}
                     onChange={(e) => setRespectHours(e.target.checked)}
                   />
-                  Enforce tenant calling hours compliance (09:00-21:00 IST for immediate calls)
+                  Respect store calling hours (9:00 AM - 9:00 PM IST for immediate calls)
                 </label>
                 <Button type="submit" variant="primary" disabled={sending || !customerId}>
                   <Send className="h-4 w-4" />
-                  {sending ? "Dispatching..." : "Dispatch Follow-Up Job"}
+                  {sending ? "Scheduling..." : "Schedule Follow-Up Call"}
                 </Button>
               </form>
             </Card>
@@ -252,7 +286,7 @@ export default function AnalyticsPage() {
                 <h3 className="text-base font-semibold">Alerts & Reported Complaints</h3>
               </div>
               {insights.common_complaints.length === 0 && notifications.length === 0 ? (
-                <EmptyState title="All clear" description="No complaints or automation alerts logged yet." />
+                <EmptyState title="All clear" description="No complaints or alerts recorded yet." />
               ) : (
                 <div className="space-y-2.5 max-h-72 overflow-y-auto">
                   {notifications.slice(0, 6).map((n) => (
@@ -265,7 +299,7 @@ export default function AnalyticsPage() {
                     </div>
                   ))}
                   {insights.common_complaints.map((c) => (
-                    <div key={c.complaint} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs /50">
+                    <div key={c.complaint} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs">
                       <span>{c.complaint}</span>
                       <Badge tone="amber">{c.count}</Badge>
                     </div>

@@ -19,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.db.database import get_db
+from app.db.database import get_db, get_read_db
 from app.db.models import (
     DEFAULT_TENANT_ID,
     AgentConfiguration,
@@ -168,6 +168,11 @@ def hash_password(plain_password: str) -> str:
     return _argon2.hash(plain_password)
 
 
+async def hash_password_async(plain_password: str) -> str:
+    """Offload CPU-heavy Argon2id hashing to a thread pool so the event loop stays responsive."""
+    return await asyncio.to_thread(hash_password, plain_password)
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify plaintext password against Argon2id or legacy bcrypt hashes."""
     try:
@@ -176,6 +181,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
     except (ValueError, VerifyMismatchError):
         return False
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """Offload CPU-heavy Argon2id/bcrypt verification to a thread pool."""
+    return await asyncio.to_thread(verify_password, plain_password, hashed_password)
 
 
 def hash_opaque_token(raw_token: str) -> str:
@@ -301,7 +311,7 @@ async def _ensure_serverless_principal(
                     username=username,
                     email=(email or f"{username}@shopease.local").lower(),
                     full_name=full_name or username,
-                    hashed_password=hash_password(secrets.token_urlsafe(24)),
+                    hashed_password=await hash_password_async(secrets.token_urlsafe(24)),
                     role=norm_role,
                     is_active=True,
                     email_verified=True,
@@ -372,6 +382,39 @@ def decode_access_token(token: str, settings: Settings | None = None) -> dict:
             detail="Invalid authentication token.",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
+
+def create_ws_stream_token(
+    tenant_id: str,
+    call_sid: str,
+    settings: Settings | None = None,
+) -> str:
+    """Issue a short-lived signed token authorizing Twilio/Browser Media Streams WebSocket sessions."""
+    cfg = settings or get_settings()
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "tid": tenant_id,
+            "sid": call_sid,
+            "typ": "ws_stream",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(hours=2)).timestamp()),
+        },
+        cfg.jwt_secret_key,
+        algorithm=cfg.jwt_algorithm,
+    )
+
+
+def decode_ws_stream_token(token: str, settings: Settings | None = None) -> dict | None:
+    """Decode and verify a signed Media Streams WebSocket token without raising HTTP exceptions."""
+    cfg = settings or get_settings()
+    try:
+        payload = jwt.decode(token.strip(), cfg.jwt_secret_key, algorithms=[cfg.jwt_algorithm])
+        if payload.get("typ") != "ws_stream" or not payload.get("tid"):
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
 
 
 def set_auth_cookies(
@@ -470,7 +513,7 @@ async def authenticate_with_security(
         if locked_until > now:
             return None, "Account temporarily locked due to repeated failed login attempts."
 
-    if not verify_password(password, user.hashed_password):
+    if not await verify_password_async(password, user.hashed_password):
         user.failed_login_attempts += 1
         reason = "bad_password"
         if user.failed_login_attempts >= cfg.max_failed_logins:
@@ -805,10 +848,10 @@ async def resolve_user_membership(
     return tenant, normalize_role(member.role)
 
 
-async def get_current_tenant_context(
+async def _resolve_tenant_context(
     request: Request,
-    db: AsyncSession = Depends(get_db),
-    settings: Settings = Depends(get_settings),
+    db: AsyncSession,
+    settings: Settings,
 ) -> TenantContext:
     """Validate Bearer JWT or HttpOnly Cookie (+ CSRF header), session status, and tenant membership."""
     auth_header = request.headers.get("Authorization", "")
@@ -892,6 +935,24 @@ async def get_current_tenant_context(
     )
 
 
+async def get_current_tenant_context(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TenantContext:
+    """Primary-DB tenant authentication dependency (for transactional write/mixed endpoints)."""
+    return await _resolve_tenant_context(request, db, settings)
+
+
+async def get_read_tenant_context(
+    request: Request,
+    db: AsyncSession = Depends(get_read_db),
+    settings: Settings = Depends(get_settings),
+) -> TenantContext:
+    """Read-replica tenant authentication dependency sharing the route's get_read_db session."""
+    return await _resolve_tenant_context(request, db, settings)
+
+
 async def get_current_admin(ctx: TenantContext = Depends(get_current_tenant_context)) -> User:
     """Enforce admin/owner/agent authenticated access."""
     if ctx.role not in ROLE_PERMISSIONS:
@@ -914,10 +975,11 @@ def require_roles(*allowed_roles: str):
     return _checker
 
 
-def require_permissions(*required_perms: str):
+def require_permissions(*required_perms: str, read_only: bool = False):
     """Factory dependency enforcing fine-grained server-side RBAC permissions."""
+    ctx_dep = get_read_tenant_context if read_only else get_current_tenant_context
 
-    async def _perm_checker(ctx: TenantContext = Depends(get_current_tenant_context)) -> TenantContext:
+    async def _perm_checker(ctx: TenantContext = Depends(ctx_dep)) -> TenantContext:
         granted = ctx.permissions if ctx.permissions is not None else get_permissions_for_role(ctx.role)
         missing = [p for p in required_perms if p not in granted]
         if missing:

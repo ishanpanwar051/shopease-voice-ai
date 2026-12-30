@@ -15,6 +15,7 @@ from app.routes.admin_api import router as admin_router
 from app.routes.analytics_automation_api import router as analytics_automation_router
 from app.routes.auth import router as auth_router
 from app.routes.commerce_api import router as commerce_router
+from app.routes.intelligence_api import router as intelligence_router
 from app.routes.ops_team_api import router as ops_team_router
 from app.routes.support_ai_api import router as support_ai_router
 from app.routes.voice import router as voice_router
@@ -70,6 +71,7 @@ for _api_router in (
     support_ai_router,
     ops_team_router,
     analytics_automation_router,
+    intelligence_router,
     admin_router,
 ):
     app.include_router(_api_router, prefix="/api")

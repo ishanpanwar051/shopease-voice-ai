@@ -7,6 +7,7 @@ import { ArrowLeft, RotateCcw, Truck, Zap } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface OrderDetail {
   id: number;
@@ -55,7 +56,7 @@ export default function OrderDetailPage() {
       setNewDate(data.delivery_date || "");
       setNewSlot(data.delivery_slot || "10:00 AM - 02:00 PM");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load order.");
+      setError(toFriendlyError(err, "We couldn't load order details. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -77,7 +78,7 @@ export default function OrderDetailPage() {
       setNotice(res.message);
       await loadOrder();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reschedule delivery.");
+      setError(toFriendlyError(err, "We couldn't update the delivery schedule."));
     }
   }
 
@@ -91,7 +92,7 @@ export default function OrderDetailPage() {
       setNotice(res.message);
       await loadOrder();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Expedited delivery failed.");
+      setError(toFriendlyError(err, "Express delivery upgrade could not be requested."));
     }
   }
 
@@ -102,12 +103,12 @@ export default function OrderDetailPage() {
     try {
       const res = await apiRequest<{ message: string }>(`/api/orders/${params.orderNumber}/cancel`, {
         method: "POST",
-        body: JSON.stringify({ reason: "Cancelled by operations dashboard" }),
+        body: JSON.stringify({ reason: "Cancelled from store dashboard" }),
       });
       setNotice(res.message);
       await loadOrder();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Order cancellation failed.");
+      setError(toFriendlyError(err, "We couldn't cancel this order."));
     }
   }
 
@@ -124,14 +125,14 @@ export default function OrderDetailPage() {
       setReturnReason("");
       await loadOrder();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Return creation failed.");
+      setError(toFriendlyError(err, "We couldn't submit this return request."));
     }
   }
 
   return (
     <SaaSShell
       title={order ? `Order ${order.order_number}` : "Order Details"}
-      subtitle={order ? `Payment: ${order.payment_status} · Total: Rs. ${order.total_amount}` : "Manage order & shipment"}
+      subtitle={order ? `Payment: ${formatStatusLabel(order.payment_status)} · Total: Rs. ${order.total_amount}` : "Manage order & shipment"}
     >
       <div className="mb-4">
         <Link href="/orders">
@@ -163,13 +164,13 @@ export default function OrderDetailPage() {
             <Card>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-semibold">Line Items & Customer</h3>
+                  <h3 className="text-base font-semibold">Ordered Items &amp; Customer</h3>
                   <p className="text-xs text-[var(--ink-muted)]">{order.shipping_address}</p>
                 </div>
-                <Badge tone={order.status === "delivered" ? "green" : "blue"}>{order.status}</Badge>
+                <Badge tone={order.status === "delivered" ? "green" : "blue"}>{formatStatusLabel(order.status)}</Badge>
               </div>
               {order.customer && (
-                <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-sm /50">
+                <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-sm">
                   Customer:{" "}
                   <Link href={`/customers/${order.customer.id}`} className="font-medium text-[var(--accent)]">
                     {order.customer.name}

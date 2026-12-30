@@ -99,11 +99,12 @@ async def create_ticket(
             )
         )
 
-    if ticket.priority in {"high", "urgent"}:
+    if ticket.priority in {"high", "urgent", "critical"}:
+        label = "Critical priority ticket" if ticket.priority == "critical" else "High-priority ticket"
         db.add(
             Notification(
                 tenant_id=tenant_id,
-                title=f"High-priority ticket {ticket.ticket_number}",
+                title=f"{label} {ticket.ticket_number}",
                 message=f"{customer.name}: {ticket.subject}",
             )
         )

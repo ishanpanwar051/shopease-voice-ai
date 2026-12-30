@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatLanguageLabel, formatSpecialistLabel, formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface CallDetail {
   call_sid: string;
@@ -41,14 +42,14 @@ export default function CallDetailPage() {
   useEffect(() => {
     apiRequest<CallDetail>(`/api/calls/${params.callSid}`)
       .then(setCall)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to fetch transcript."))
+      .catch((err) => setError(toFriendlyError(err, "We couldn't load this conversation. Please try again.")))
       .finally(() => setLoading(false));
   }, [params.callSid]);
 
   return (
     <SaaSShell
       title={call ? `Call ${call.call_sid}` : "Call Transcript"}
-      subtitle={call ? `${call.direction} · ${call.from_number} → ${call.to_number}` : "Conversation replay"}
+      subtitle={call ? `${formatStatusLabel(call.direction)} · ${call.from_number} → ${call.to_number}` : "Conversation replay"}
     >
       <div className="mb-4">
         <Link href="/calls">
@@ -67,38 +68,38 @@ export default function CallDetailPage() {
         <div className="space-y-6">
           <Card className="grid gap-4 md:grid-cols-4">
             <div>
-              <p className="text-xs text-[var(--ink-muted)]">Status</p>
+              <p className="text-xs text-[var(--ink-muted)]">Outcome</p>
               <div className="mt-1">
-                <Badge tone={call.handoff_required ? "amber" : "green"}>{call.status}</Badge>
+                <Badge tone={call.handoff_required ? "amber" : "green"}>{formatStatusLabel(call.status)}</Badge>
               </div>
             </div>
             <div>
-              <p className="text-xs text-[var(--ink-muted)]">Duration</p>
+              <p className="text-xs text-[var(--ink-muted)]">Call Length</p>
               <p className="mt-1 font-semibold">{call.duration_seconds}s</p>
             </div>
             <div>
               <p className="text-xs text-[var(--ink-muted)]">Language</p>
-              <p className="mt-1 font-semibold">{call.language}</p>
+              <p className="mt-1 font-semibold">{formatLanguageLabel(call.language)}</p>
             </div>
             <div>
-              <p className="text-xs text-[var(--ink-muted)]">Resolution</p>
+              <p className="text-xs text-[var(--ink-muted)]">Handled By</p>
               <p className="mt-1 font-semibold">
-                {call.handoff_required ? "Human Handoff" : "AI Resolved"}
+                {call.handoff_required ? "Transferred to Team" : "Resolved by Assistant"}
               </p>
             </div>
           </Card>
 
           <Card>
-            <h3 className="mb-2 text-base font-semibold">AI Post-Call Summary</h3>
+            <h3 className="mb-2 text-base font-semibold">Call Summary</h3>
             <p className="text-sm text-[var(--ink-muted)] ">
-              {call.summary || "Summary pending completion."}
+              {call.summary || "Summary will appear once the call finishes."}
             </p>
           </Card>
 
           <Card>
-            <h3 className="mb-4 text-base font-semibold">Turn-by-Turn Transcript</h3>
+            <h3 className="mb-4 text-base font-semibold">Conversation Transcript</h3>
             {call.transcripts.length === 0 ? (
-              <p className="text-sm text-[var(--ink-muted)]">No speech turns recorded.</p>
+              <p className="text-sm text-[var(--ink-muted)]">No conversation messages recorded.</p>
             ) : (
               <div className="space-y-3">
                 {call.transcripts.map((t) => (
@@ -111,11 +112,11 @@ export default function CallDetailPage() {
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
-                      <span className="font-semibold uppercase text-[var(--ink)]">
-                        {t.speaker === "customer" ? "Customer" : `AI (${t.agent_name})`}
+                      <span className="font-semibold text-[var(--ink)]">
+                        {t.speaker === "customer" ? "Customer" : formatSpecialistLabel(t.agent_name)}
                       </span>
                       <span>
-                        {t.language} · conf {(t.confidence * 100).toFixed(0)}%
+                        {formatLanguageLabel(t.language)}
                       </span>
                     </div>
                     <p className="mt-1.5 text-sm">{t.text}</p>

@@ -8,6 +8,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  BrainCircuit,
   CreditCard,
   LifeBuoy,
   LogOut,
@@ -20,6 +21,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   Sun,
   Truck,
   Users,
@@ -27,17 +29,19 @@ import {
   X,
 } from "lucide-react";
 import { AnalyticsSummary, apiRequest, logoutWorkspace, UserProfile } from "@/lib/api";
+import { formatRoleLabel, isPlatformAdminUser } from "@/lib/format";
 import { useTheme } from "./ThemeProvider";
 import { Button } from "./ui";
 
-const NAV_GROUPS = [
+const MERCHANT_NAV_GROUPS = [
   {
     label: "Overview",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: Activity },
-      { href: "/live-calls", label: "Live Monitor", icon: Radio },
-      { href: "/calls", label: "Call Logs", icon: PhoneCall },
-      { href: "/analytics", label: "AI Analytics", icon: BarChart3 },
+      { href: "/live-calls", label: "Live Calls", icon: Radio },
+      { href: "/calls", label: "Call History", icon: PhoneCall },
+      { href: "/analytics", label: "Support Insights", icon: BarChart3 },
+      { href: "/intelligence", label: "Intelligence", icon: BrainCircuit },
     ],
   },
   {
@@ -46,24 +50,30 @@ const NAV_GROUPS = [
       { href: "/orders", label: "Orders", icon: Package },
       { href: "/shipments", label: "Shipments", icon: Truck },
       { href: "/customers", label: "Customers", icon: Users },
-      { href: "/products", label: "Catalog", icon: BookOpen },
+      { href: "/products", label: "Products", icon: BookOpen },
       { href: "/returns", label: "Returns & Refunds", icon: RotateCcw, badgeKey: "refunds" as const },
-      { href: "/tickets", label: "Tickets", icon: LifeBuoy, badgeKey: "tickets" as const },
+      { href: "/tickets", label: "Support Tickets", icon: LifeBuoy, badgeKey: "tickets" as const },
     ],
   },
   {
-    label: "Platform",
+    label: "Store & Assistant",
     items: [
-      { href: "/voice-agent", label: "Voice Agent", icon: Bot },
-      { href: "/knowledge-base", label: "Knowledge Base", icon: BookOpen },
-      { href: "/monitoring", label: "Infrastructure", icon: Activity },
-      { href: "/integrations", label: "Integrations", icon: Plug },
+      { href: "/voice-agent", label: "Phone Assistant", icon: Bot },
+      { href: "/knowledge-base", label: "Policies & FAQs", icon: BookOpen },
+      { href: "/integrations", label: "Connected Services", icon: Plug },
       { href: "/team", label: "Team", icon: UserCheck },
-      { href: "/billing", label: "Billing & Audit", icon: CreditCard },
+      { href: "/billing", label: "Plan & Usage", icon: CreditCard },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
 ];
+
+const ADMIN_NAV_GROUP = {
+  label: "Platform Admin",
+  items: [
+    { href: "/monitoring", label: "System Telemetry", icon: ShieldCheck },
+  ],
+};
 
 export function BrandMark() {
   return (
@@ -92,6 +102,7 @@ export function SaaSShell({
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [voiceMode, setVoiceMode] = useState<"live" | "demo" | null>(null);
   const [counts, setCounts] = useState<{ refunds: number; tickets: number }>({ refunds: 0, tickets: 0 });
   const [quickQuery, setQuickQuery] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -101,7 +112,10 @@ export function SaaSShell({
       .then(setProfile)
       .catch(() => router.replace("/login"));
     apiRequest<AnalyticsSummary>("/api/analytics")
-      .then((a) => setCounts({ refunds: a.pending_refunds || 0, tickets: a.total_tickets || 0 }))
+      .then((a) => {
+        setCounts({ refunds: a.pending_refunds || 0, tickets: a.total_tickets || 0 });
+        setVoiceMode(a.voice_mode === "live" ? "live" : "demo");
+      })
       .catch(() => {});
   }, [router]);
 
@@ -131,6 +145,9 @@ export function SaaSShell({
     .slice(0, 2)
     .toUpperCase();
 
+  const isPlatformAdmin = isPlatformAdminUser(profile?.permissions, profile?.role);
+  const navGroups = isPlatformAdmin ? [...MERCHANT_NAV_GROUPS, ADMIN_NAV_GROUP] : MERCHANT_NAV_GROUPS;
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="mb-5 flex items-center justify-between px-2 pt-0.5">
@@ -138,7 +155,7 @@ export function SaaSShell({
           <BrandMark />
           <div className="leading-tight">
             <div className="text-sm font-semibold tracking-tight text-[var(--ink)]">ShopEase</div>
-            <div className="text-[11px] text-[var(--ink-muted)]">Voice Support Cloud</div>
+            <div className="text-[11px] text-[var(--ink-muted)]">Voice Customer Support</div>
           </div>
         </Link>
         <button
@@ -152,7 +169,7 @@ export function SaaSShell({
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto pr-1">
-        {NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.label}>
             <div className="mb-1.5 px-2.5 text-[11px] font-medium text-[var(--ink-muted)]/80">
               {group.label}
@@ -163,10 +180,11 @@ export function SaaSShell({
                 const active =
                   pathname === item.href ||
                   (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+                const badgeKey = "badgeKey" in item ? item.badgeKey : undefined;
                 const badgeVal =
-                  item.badgeKey === "refunds"
+                  badgeKey === "refunds"
                     ? counts.refunds
-                    : item.badgeKey === "tickets"
+                    : badgeKey === "tickets"
                     ? counts.tickets
                     : 0;
                 return (
@@ -208,7 +226,7 @@ export function SaaSShell({
                 {profile.tenant_name}
               </div>
               <div className="truncate text-[11px] text-[var(--ink-muted)]">
-                {profile.username} · {profile.role}
+                {profile.full_name || profile.username} · {formatRoleLabel(profile.role)}
               </div>
             </div>
           </div>
@@ -261,15 +279,29 @@ export function SaaSShell({
               <input
                 value={quickQuery}
                 onChange={(e) => setQuickQuery(e.target.value)}
-                placeholder="Jump to ORD-1001, CA_..."
+                placeholder="Search order (ORD-1001)..."
                 className="w-52 rounded-md border border-[var(--border)] bg-[var(--bg)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)]/70 focus:border-[var(--accent)] focus:outline-none"
               />
             </form>
 
-            <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] xl:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Voice Pipeline Ready
-            </span>
+            {voiceMode && (
+              <Link
+                href="/integrations"
+                title={
+                  voiceMode === "live"
+                    ? "Live phone calling and AI assistant are connected."
+                    : "Demo Mode – Your AI assistant is currently running in demonstration mode."
+                }
+                className="hidden items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] xl:inline-flex"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    voiceMode === "live" ? "bg-emerald-500" : "bg-amber-500"
+                  }`}
+                />
+                {voiceMode === "live" ? "Live Calling Active" : "Demo Mode"}
+              </Link>
+            )}
 
             <Button
               variant="outline"

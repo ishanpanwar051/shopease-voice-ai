@@ -1,13 +1,15 @@
 """Enterprise API security middleware: body size limits, dual rate limits & hardened headers."""
 
+import ipaddress
 import logging
+import os
 import time
 import uuid
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.services.metrics_service import record_http_metric
 from app.services.state_store import get_state_store
 
@@ -15,7 +17,32 @@ logger = logging.getLogger("app.middleware")
 
 RATE_LIMIT_EXEMPT_PREFIXES = ("/health", "/metrics", "/voice/audio/")
 DEFAULT_MAX_BODY_BYTES = 1_048_576  # 1 MB JSON API cap
-UPLOAD_MAX_BODY_BYTES = 10_485_760  # 10 MB KB PDF upload cap
+UPLOAD_MAX_BODY_BYTES = 10_485_760  # 10 MB KB PDF / asset upload cap
+
+
+def _resolve_client_ip(request: Request, settings: Settings) -> str:
+    """Resolve client IP trusting X-Forwarded-For only from verified reverse proxies."""
+    peer_host = request.client.host if request.client else "unknown"
+    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    if not forwarded:
+        return peer_host
+
+    trusted_raw = (settings.trusted_proxy_cidrs or "").strip()
+    if os.environ.get("VERCEL") == "1" or trusted_raw == "*":
+        return forwarded
+
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+        if peer_ip.is_loopback or peer_ip.is_private:
+            return forwarded
+        for cidr in trusted_raw.split(","):
+            entry = cidr.strip()
+            if entry and peer_ip in ipaddress.ip_network(entry, strict=False):
+                return forwarded
+    except ValueError:
+        if peer_host in {"testclient", "localhost"}:
+            return forwarded
+    return peer_host
 
 
 class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
@@ -32,7 +59,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         if content_len and content_len.isdigit():
             max_allowed = (
                 UPLOAD_MAX_BODY_BYTES
-                if path.endswith("/knowledge/upload")
+                if path.endswith(("/knowledge/upload", "/storage/upload"))
                 else DEFAULT_MAX_BODY_BYTES
             )
             if int(content_len) > max_allowed:
@@ -48,10 +75,7 @@ class SecurityAndRateLimitMiddleware(BaseHTTPMiddleware):
         # 2. Dual Rate Limiting (IP + Auth Burst + Account/Session Window)
         limit = settings.rate_limit_requests_per_minute
         if limit > 0 and not path.startswith(RATE_LIMIT_EXEMPT_PREFIXES):
-            client_ip = (
-                request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-                or (request.client.host if request.client else "unknown")
-            )
+            client_ip = _resolve_client_ip(request, settings)
             store = get_state_store()
             minute_bucket = int(time.time() // 60)
 

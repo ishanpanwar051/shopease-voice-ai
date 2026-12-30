@@ -3,19 +3,24 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
+import re
 import time
 from langgraph.graph import END, START, StateGraph
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.state import AgentState
 from app.agents import tools as agent_tools
 from app.config import get_settings
-from app.db.models import DEFAULT_TENANT_ID
+from app.db.models import DEFAULT_TENANT_ID, AgentConfiguration
 from app.services import business_service
 from app.services.llm_service import LLMService
 from app.services.state_store import ConversationStateStore, get_state_store
 
 logger = logging.getLogger(__name__)
+
+_ORD_RE = re.compile(r"\bORD-[A-Z0-9]{3,12}\b", re.IGNORECASE)
+_TRK_RE = re.compile(r"\bTRK-[A-Z0-9-]{3,20}\b", re.IGNORECASE)
 
 
 @dataclass
@@ -30,9 +35,13 @@ class AgentTurnResult:
     handoff_required: bool
     handoff_reason: str
     tool_results: list[str]
+    confidence: float = 1.0
+    verified: bool = True
+    latency_ms: float = 0.0
+    tokens_used: int = 0
 
 
-def _format_voice_prompt(agent_role: str, language: str) -> str:
+def _format_voice_prompt(agent_role: str, language: str, agent_display_name: str = "ShopEase AI") -> str:
     now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime(
         "%A, %d %B %Y, %I:%M %p IST"
     )
@@ -44,7 +53,7 @@ def _format_voice_prompt(agent_role: str, language: str) -> str:
         else "Respond naturally in warm, polite, conversational Indian English."
     )
     return (
-        f"You are the {agent_role} at ShopEase speaking on a live support session. "
+        f"You are {agent_display_name} ({agent_role}) speaking on a live support session. "
         f"Current live date and time: {now_ist}. {lang_instruction} "
         "Speak clearly in 1-3 concise sentences with NO markdown, bullets, or asterisks. "
         "Strict accuracy rules: Rely ONLY on verified backend tool results for order status, payment, courier tracking "
@@ -55,30 +64,56 @@ def _format_voice_prompt(agent_role: str, language: str) -> str:
 
 
 def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
-    """Build and compile the 7-agent LangGraph StateGraph bound to the active DB session."""
+    """Build and compile the 7-agent LangGraph StateGraph + Response Verifier bound to the active DB session."""
 
     async def supervisor_node(state: AgentState) -> AgentState:
-        """Agent 1 (Supervisor): Classifies caller intent and extracts entities."""
+        """Agent 1 (Supervisor): Classifies caller intent, confidence, context carry-forward, and entities."""
         if state.get("error_count", 0) >= 2:
             return {
                 "current_agent": "supervisor",
                 "intent": "human_handoff",
+                "intent_confidence": 1.0,
                 "handoff_reason": "Repeated errors triggered automatic escalation.",
             }
 
+        msg = state.get("user_message", "")
         extracted = await llm.classify_intent(
-            state.get("user_message", ""),
+            msg,
             state.get("history", []),
+            provider_override=state.get("llm_provider_override", ""),
+            model_override=state.get("llm_model_override", ""),
         )
+        conf = float(extracted.get("confidence", 0.75))
+        streak = 0 if conf >= 0.45 else int(state.get("low_confidence_streak", 0)) + 1
+
+        if streak >= 2 and extracted["intent"] == "customer_support":
+            return {
+                "current_agent": "supervisor",
+                "intent": "human_handoff",
+                "intent_confidence": conf,
+                "low_confidence_streak": streak,
+                "handoff_reason": "Repeated low-confidence intent classification triggered human escalation.",
+            }
+
+        order_no = str(extracted.get("order_number") or "")
+        msg_lower = msg.lower()
+        contextual_order_intents = {"order_management", "delivery_tracking", "refund"}
+        follow_up_cues = ("it", "this", "that", "same", "reschedule", "cancel", "expedite", "refund", "isko", "ise", "uska", "wahi")
+        if not order_no and state.get("last_order_number") and extracted["intent"] in contextual_order_intents:
+            if any(re.search(rf"\b{cue}\b", msg_lower) for cue in follow_up_cues):
+                order_no = str(state["last_order_number"])
+
         return {
             "current_agent": "supervisor",
-            "intent": extracted["intent"],
-            "extracted_order_number": extracted["order_number"],
-            "extracted_tracking_number": extracted.get("tracking_number", ""),
-            "extracted_date": extracted["delivery_date"],
-            "extracted_slot": extracted["delivery_slot"],
-            "extracted_query": extracted["product_query"],
-            "extracted_reason": extracted["refund_reason"],
+            "intent": str(extracted["intent"]),
+            "intent_confidence": conf,
+            "low_confidence_streak": streak,
+            "extracted_order_number": order_no,
+            "extracted_tracking_number": str(extracted.get("tracking_number", "")),
+            "extracted_date": str(extracted.get("delivery_date", "")),
+            "extracted_slot": str(extracted.get("delivery_slot", "")),
+            "extracted_query": str(extracted.get("product_query", "")),
+            "extracted_reason": str(extracted.get("refund_reason", "")),
         }
 
     async def order_management_node(state: AgentState) -> AgentState:
@@ -96,7 +131,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                 tool_out = await agent_tools.lookup_customer_orders_tool(
                     db, state.get("caller_phone", ""), tenant_id=tid
                 )
-            elif any(w in msg_lower for w in ("cancel", "radd")):
+            elif any(w in msg_lower for w in ("cancel", "radd", "रद्द")):
                 tool_out = await agent_tools.cancel_order_tool(db, order_no, msg, tenant_id=tid)
             elif new_date or any(
                 w in msg_lower for w in ("reschedule", "change delivery", "shift", "date", "slot", "badal")
@@ -111,10 +146,13 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
             else:
                 tool_out = await agent_tools.lookup_order_tool(db, order_no, tenant_id=tid)
 
+            ctx_note = f"\nCustomer context: {state.get('customer_context')}" if state.get("customer_context") else ""
             llm_res = await llm.generate_reply(
-                _format_voice_prompt("Order Management Specialist", lang),
+                _format_voice_prompt("Order Management Specialist", lang, state.get("agent_display_name", "ShopEase AI")),
                 state.get("history", [])
-                + [{"role": "user", "content": f"Customer said: {msg}\nBackend tool result: {tool_out}"}],
+                + [{"role": "user", "content": f"Customer said: {msg}{ctx_note}\nBackend tool result: {tool_out}"}],
+                provider_override=state.get("llm_provider_override", ""),
+                model_override=state.get("llm_model_override", ""),
             )
             final_text = (
                 f"जी बिल्कुल! आपके ऑर्डर की जानकारी: {tool_out}" if lang.startswith("hi") else tool_out
@@ -178,10 +216,13 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                 else:
                     tool_out = trk_msg
 
+            ctx_note = f"\nCustomer context: {state.get('customer_context')}" if state.get("customer_context") else ""
             llm_res = await llm.generate_reply(
-                _format_voice_prompt("Delivery & Shipment Tracking Specialist", lang),
+                _format_voice_prompt("Delivery & Shipment Tracking Specialist", lang, state.get("agent_display_name", "ShopEase AI")),
                 state.get("history", [])
-                + [{"role": "user", "content": f"Customer said: {msg}\nBackend tool results: {tool_out}"}],
+                + [{"role": "user", "content": f"Customer said: {msg}{ctx_note}\nBackend tool results: {tool_out}"}],
+                provider_override=state.get("llm_provider_override", ""),
+                model_override=state.get("llm_model_override", ""),
             )
             final_text = (
                 f"डिलीवरी अपडेट: {tool_out}" if lang.startswith("hi") else tool_out
@@ -226,10 +267,13 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                     tenant_id=tid,
                 )
 
+            ctx_note = f"\nCustomer context: {state.get('customer_context')}" if state.get("customer_context") else ""
             llm_res = await llm.generate_reply(
-                _format_voice_prompt("Return & Refund Specialist", lang),
+                _format_voice_prompt("Return & Refund Specialist", lang, state.get("agent_display_name", "ShopEase AI")),
                 state.get("history", [])
-                + [{"role": "user", "content": f"Customer said: {msg}\nBackend tool result: {tool_out}"}],
+                + [{"role": "user", "content": f"Customer said: {msg}{ctx_note}\nBackend tool result: {tool_out}"}],
+                provider_override=state.get("llm_provider_override", ""),
+                model_override=state.get("llm_model_override", ""),
             )
             final_text = (
                 f"रिफंड अपडेट: {tool_out}" if lang.startswith("hi") else tool_out
@@ -249,37 +293,22 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
             }
 
     async def product_info_node(state: AgentState) -> AgentState:
-        """Agent 5 (Product Knowledge Agent): Specs, warranty, return window & verified review evidence."""
+        """Agent 5 (Product Knowledge Agent): Dynamic tokenized catalog search, specs & reviews."""
         try:
             msg = state.get("user_message", "")
             query = state.get("extracted_query", "") or msg
             lang = state.get("language", "en-IN")
             tid = state.get("tenant_id", DEFAULT_TENANT_ID)
 
-            keyword = ""
-            for term in (
-                "earbuds",
-                "buds",
-                "sonicpods",
-                "sonic",
-                "smartwatch",
-                "watch",
-                "pulsefit",
-                "keyboard",
-                "aerotype",
-                "charger",
-                "voltboost",
-                "headphones",
-            ):
-                if term in query.lower():
-                    keyword = term
-                    break
-            tool_out = await agent_tools.search_products_tool(db, keyword or query, tenant_id=tid)
+            tool_out = await agent_tools.search_products_tool(db, query, tenant_id=tid)
 
+            ctx_note = f"\nCustomer context: {state.get('customer_context')}" if state.get("customer_context") else ""
             llm_res = await llm.generate_reply(
-                _format_voice_prompt("Product Knowledge Specialist", lang),
+                _format_voice_prompt("Product Knowledge Specialist", lang, state.get("agent_display_name", "ShopEase AI")),
                 state.get("history", [])
-                + [{"role": "user", "content": f"Customer asked: {msg}\nVerified catalog & reviews: {tool_out}"}],
+                + [{"role": "user", "content": f"Customer asked: {msg}{ctx_note}\nVerified catalog & reviews: {tool_out}"}],
+                provider_override=state.get("llm_provider_override", ""),
+                model_override=state.get("llm_model_override", ""),
             )
             final_text = (
                 f"प्रोडक्ट की जानकारी: {tool_out}"
@@ -308,7 +337,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
             tid = state.get("tenant_id", DEFAULT_TENANT_ID)
 
             rag_context = await agent_tools.search_knowledge_base_tool(db, msg, tenant_id=tid)
-            caller_info = await agent_tools.lookup_customer_orders_tool(
+            caller_info = state.get("customer_context") or await agent_tools.lookup_customer_orders_tool(
                 db, state.get("caller_phone", ""), tenant_id=tid
             )
             results = [rag_context]
@@ -327,7 +356,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                 results.append(ticket_msg)
 
             llm_res = await llm.generate_reply(
-                _format_voice_prompt("AI Support Specialist", lang),
+                _format_voice_prompt("AI Support Specialist", lang, state.get("agent_display_name", "ShopEase AI")),
                 state.get("history", [])
                 + [
                     {
@@ -340,6 +369,8 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                         ),
                     }
                 ],
+                provider_override=state.get("llm_provider_override", ""),
+                model_override=state.get("llm_model_override", ""),
             )
             if llm_res.used_fallback or not llm_res.text:
                 if lang.startswith("hi"):
@@ -370,6 +401,51 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
                 "handoff_reason": f"Customer support error: {exc}",
             }
 
+    async def verify_response_node(state: AgentState) -> AgentState:
+        """Verification Guard: Ensures generated reply contains no ungrounded IDs or false promises."""
+        reply = (state.get("final_response") or "").strip()
+        tool_joined = " ".join(state.get("tool_results") or []).upper()
+        user_upper = (state.get("user_message") or "").upper()
+        grounded_haystack = f"{tool_joined} {user_upper} {(state.get('customer_context') or '').upper()}"
+
+        if not reply:
+            return {
+                "verification_passed": False,
+                "verification_notes": "Empty specialist response; fell back to tool summary.",
+                "final_response": " ".join(state.get("tool_results") or []) or "How may I help you further today?",
+            }
+
+        # 1. Verify every ORD-/TRK- identifier cited in LLM response exists in grounded backend outputs
+        cited_ids = {m.upper() for m in _ORD_RE.findall(reply) + _TRK_RE.findall(reply)}
+        ungrounded = [cid for cid in cited_ids if cid not in grounded_haystack]
+        if ungrounded:
+            logger.warning("Response verification blocked hallucinated ID(s) %s", ungrounded)
+            safe_fallback = " ".join(state.get("tool_results") or []) or reply
+            return {
+                "verification_passed": False,
+                "verification_notes": f"Blocked ungrounded ID(s): {', '.join(ungrounded)}",
+                "final_response": safe_fallback,
+            }
+
+        # 2. Prevent false expedited delivery confirmation when tool confirmed unavailable
+        reply_lower = reply.lower()
+        tool_lower = tool_joined.lower()
+        if (
+            ("not available" in tool_lower or "unavailable" in tool_lower)
+            and any(p in reply_lower for p in ("expedited delivery is confirmed", "upgraded to expedited", "will arrive faster"))
+        ):
+            logger.warning("Response verification caught contradictory expedited promise.")
+            return {
+                "verification_passed": False,
+                "verification_notes": "Blocked false expedited delivery promise contradicting tool evidence.",
+                "final_response": " ".join(state.get("tool_results") or []) or reply,
+            }
+
+        return {
+            "verification_passed": True,
+            "verification_notes": "Verified against backend tool evidence.",
+        }
+
     async def human_handoff_node(state: AgentState) -> AgentState:
         """Agent 7 (Escalation Agent): Marks call transfer and emits operator escalation summary."""
         lang = state.get("language", "en-IN")
@@ -393,6 +469,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
             "handoff_required": True,
             "handoff_reason": reason,
             "tool_results": [tool_note],
+            "verification_passed": True,
             "final_response": reply,
         }
 
@@ -410,7 +487,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
     def _route_after_specialist(state: AgentState) -> str:
         if state.get("error_count", 0) > 0 and not state.get("final_response"):
             return "human_handoff"
-        return END
+        return "verify_response"
 
     graph = StateGraph(AgentState)
     graph.add_node("supervisor", supervisor_node)
@@ -419,6 +496,7 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
     graph.add_node("refund_agent", refund_agent_node)
     graph.add_node("product_info", product_info_node)
     graph.add_node("customer_support", customer_support_node)
+    graph.add_node("verify_response", verify_response_node)
     graph.add_node("human_handoff", human_handoff_node)
 
     graph.add_edge(START, "supervisor")
@@ -444,15 +522,16 @@ def build_voice_agent_graph(db: AsyncSession, llm: LLMService):
         graph.add_conditional_edges(
             specialist,
             _route_after_specialist,
-            {"human_handoff": "human_handoff", END: END},
+            {"human_handoff": "human_handoff", "verify_response": "verify_response"},
         )
+    graph.add_edge("verify_response", END)
     graph.add_edge("human_handoff", END)
 
     return graph.compile()
 
 
 class VoiceAgentOrchestrator:
-    """Runs one conversational turn with Redis-backed shared conversation history."""
+    """Runs one conversational turn with customer context, tenant config, and Redis-backed history."""
 
     def __init__(
         self,
@@ -471,7 +550,8 @@ class VoiceAgentOrchestrator:
         language: str = "en-IN",
         tenant_id: str = DEFAULT_TENANT_ID,
     ) -> AgentTurnResult:
-        """Load shared history, enforce fair tenant AI quota, run 7-agent workflow, and persist state."""
+        """Load context + tenant config, enforce quota, run 7-agent workflow + verification, and save state."""
+        t_started = time.perf_counter()
         cfg = get_settings()
         minute_bucket = int(time.time() // 60)
         ai_hits = await self.state_store.increment_window(
@@ -494,11 +574,32 @@ class VoiceAgentOrchestrator:
                 handoff_required=True,
                 handoff_reason="Tenant AI quota or daily token budget reached.",
                 tool_results=[],
+                confidence=1.0,
+                verified=True,
             )
 
+        agent_cfg = await db.scalar(
+            select(AgentConfiguration).where(AgentConfiguration.tenant_id == tenant_id)
+        )
+        llm_provider_ov = agent_cfg.llm_provider if agent_cfg else ""
+        llm_model_ov = agent_cfg.llm_model if agent_cfg else ""
+        agent_display_name = agent_cfg.agent_name if agent_cfg else "ShopEase AI"
+
         state_key = f"call_state:{call_sid}"
-        cached = await self.state_store.get_json(state_key) or {"history": [], "silence_count": 0}
+        cached = await self.state_store.get_json(state_key) or {
+            "history": [],
+            "silence_count": 0,
+            "last_order_number": "",
+            "low_confidence_streak": 0,
+        }
         history: list[dict[str, str]] = list(cached.get("history", []))
+
+        # Preload lightweight customer context (verified CRM + orders summary) once or per turn
+        customer_context = ""
+        if caller_phone and caller_phone != "unknown":
+            orders_summary = await agent_tools.get_customer_orders(db, caller_phone, tenant_id=tenant_id)
+            if "not found" not in orders_summary.lower():
+                customer_context = orders_summary
 
         compiled = build_voice_agent_graph(db=db, llm=self.llm)
         result_state = await compiled.ainvoke(
@@ -509,10 +610,17 @@ class VoiceAgentOrchestrator:
                 "user_message": user_message,
                 "language": language,
                 "history": history,
+                "customer_context": customer_context,
+                "last_order_number": str(cached.get("last_order_number", "")),
+                "low_confidence_streak": int(cached.get("low_confidence_streak", 0)),
+                "llm_provider_override": llm_provider_ov,
+                "llm_model_override": llm_model_ov,
+                "agent_display_name": agent_display_name,
                 "error_count": 0,
                 "requires_human_approval": False,
                 "handoff_required": False,
                 "handoff_reason": "",
+                "verification_passed": True,
                 "tool_results": [],
             }
         )
@@ -526,18 +634,21 @@ class VoiceAgentOrchestrator:
             ]
         )[-12:]
 
-        # Meter estimated token usage per tenant daily budget & UsageRecord
         est_tokens = max(50, (len(user_message) + len(reply)) // 3)
         token_rec["total"] = int(token_rec.get("total", 0)) + est_tokens
         await self.state_store.set_json(f"ai_tokens:{tenant_id}:{day_key}", token_rec, ttl_seconds=86400)
         await business_service.record_usage(db, tenant_id=tenant_id, metric_name="llm_tokens", quantity=float(est_tokens))
         await db.commit()
 
+        active_ord = str(result_state.get("extracted_order_number") or cached.get("last_order_number") or "")
         cached["history"] = updated_history
         cached["silence_count"] = 0
+        cached["last_order_number"] = active_ord
+        cached["low_confidence_streak"] = int(result_state.get("low_confidence_streak", 0))
         cached["last_agent"] = result_state.get("current_agent", "customer_support")
         await self.state_store.set_json(state_key, cached, ttl_seconds=3600)
 
+        latency_ms = round((time.perf_counter() - t_started) * 1000.0, 2)
         return AgentTurnResult(
             reply_text=reply,
             agent_name=result_state.get("current_agent", "customer_support"),
@@ -547,4 +658,8 @@ class VoiceAgentOrchestrator:
             handoff_required=bool(result_state.get("handoff_required", False)),
             handoff_reason=result_state.get("handoff_reason", ""),
             tool_results=list(result_state.get("tool_results", [])),
+            confidence=float(result_state.get("intent_confidence", 1.0)),
+            verified=bool(result_state.get("verification_passed", True)),
+            latency_ms=latency_ms,
+            tokens_used=est_tokens,
         )

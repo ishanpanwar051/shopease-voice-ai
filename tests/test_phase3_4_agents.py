@@ -127,3 +127,106 @@ async def test_phase4_error_recovery_escalates_to_human_handoff():
             )
     assert turn.agent_name == "human_handoff"
     assert turn.handoff_required is True
+
+
+@pytest.mark.asyncio
+async def test_phase4b_intent_product_context_verification_and_escalation():
+    """Verify 'Where is ORD-1001?', custom product search, multi-turn context, response verification, and confidence escalation."""
+    from app.services import business_service
+    from app.db.models import DEFAULT_TENANT_ID
+
+    orchestrator = VoiceAgentOrchestrator()
+    factory = get_session_factory()
+    async with factory() as db:
+        # 1. Previously broken tracking query now routes to delivery_agent cleanly
+        trk_turn = await orchestrator.process_turn(
+            db,
+            call_sid="CA_4B_TRK",
+            caller_phone="+919876543210",
+            user_message="Where is ORD-1001 right now?",
+            language="en-IN",
+        )
+        assert trk_turn.agent_name == "delivery_agent"
+        assert "BD-99881122" in trk_turn.reply_text
+
+        # 2. Multi-turn order context carry-forward without repeating ORD-1001
+        follow_turn = await orchestrator.process_turn(
+            db,
+            call_sid="CA_4B_TRK",
+            caller_phone="+919876543210",
+            user_message="Can you expedite it?",
+            language="en-IN",
+        )
+        assert follow_turn.agent_name == "delivery_agent"
+        assert "ORD-1001" in follow_turn.reply_text
+
+        # 3. Custom catalog product outside old 12-word list resolves accurately
+        await business_service.create_product(
+            db,
+            tenant_id=DEFAULT_TENANT_ID,
+            sku="SKU-JACKET-99",
+            name="Alpine Waterproof Denim Jacket",
+            category="Apparel",
+            price=2499.0,
+            stock_qty=8,
+            description="Breathable storm-proof outerwear",
+            specifications_json='{"Material": "12oz Selvedge"}',
+            return_window_days=14,
+            warranty_info="6 Month Stitch Warranty",
+        )
+        prod_turn = await orchestrator.process_turn(
+            db,
+            call_sid="CA_4B_PROD",
+            caller_phone="+919876543210",
+            user_message="Tell me the price and quality of Alpine Denim Jacket",
+            language="en-IN",
+        )
+        assert prod_turn.agent_name == "product_info"
+        assert "Alpine Waterproof Denim Jacket" in prod_turn.reply_text
+
+        # 4. Response verification blocks hallucinated order/tracking IDs emitted by LLM
+        llm = LLMService()
+        llm.settings.llm_provider = "gemini"
+        llm.settings.gemini_api_key = "fake-key"
+        hallucinating_orch = VoiceAgentOrchestrator(llm_service=llm)
+        mock_intent = AsyncMock()
+        mock_intent.raise_for_status = lambda: None
+        mock_intent.json = lambda: {
+            "candidates": [{"content": {"parts": [{"text": '{"intent":"order_management","confidence":0.95,"order_number":"ORD-1001","tracking_number":"","delivery_date":"","delivery_slot":"","product_query":"","refund_reason":""}'}]}}]
+        }
+        mock_bad_reply = AsyncMock()
+        mock_bad_reply.raise_for_status = lambda: None
+        mock_bad_reply.json = lambda: {
+            "candidates": [{"content": {"parts": [{"text": "Your fake order ORD-999999 is ready."}]}}]
+        }
+        with patch("app.services.llm_service.httpx.AsyncClient.post", side_effect=[mock_intent, mock_bad_reply]):
+            ver_turn = await hallucinating_orch.process_turn(
+                db,
+                call_sid="CA_4B_VERIFY",
+                caller_phone="+919876543210",
+                user_message="Check ORD-1001",
+                language="en-IN",
+            )
+        assert ver_turn.verified is False
+        assert "ORD-999999" not in ver_turn.reply_text
+        assert "ORD-1001" in ver_turn.reply_text
+
+        # 5. Repeated low-confidence ambiguous queries trigger automatic human escalation on 2nd turn
+        t_amb1 = await orchestrator.process_turn(
+            db,
+            call_sid="CA_4B_LOWCONF",
+            caller_phone="+919876543210",
+            user_message="um blah random words xyzzy",
+            language="en-IN",
+        )
+        assert t_amb1.handoff_required is False
+        t_amb2 = await orchestrator.process_turn(
+            db,
+            call_sid="CA_4B_LOWCONF",
+            caller_phone="+919876543210",
+            user_message="still confused blabla whatever",
+            language="en-IN",
+        )
+        assert t_amb2.agent_name == "human_handoff"
+        assert t_amb2.handoff_required is True
+

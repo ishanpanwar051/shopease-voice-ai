@@ -123,3 +123,106 @@ async def test_e5_celery_idempotency_deduplication_and_dlq(client, admin_headers
     assert r2.status_code == 200
     assert r2.json().get("deduplicated") is True
     assert r2.json()["job_id"] == r1.json()["job_id"]
+
+
+@pytest.mark.asyncio
+async def test_phase4d_rabbitmq_celery_tasks_voice_id_and_sql_migrations(client, admin_headers):
+    """Verify RabbitMQ Celery config, background tasks, tenant voice ID resolution, and SQL migrations."""
+    from types import SimpleNamespace
+    from sqlalchemy import select, text
+    from app.db.models import AgentConfiguration, DEFAULT_TENANT_ID, KnowledgeDocument
+    from app.workers.celery_app import celery_app, create_celery_app, get_broker_kind
+    from app.workers.tasks import dispatch_followup_task, reindex_knowledge_document
+
+    # 1. RabbitMQ broker factory configures confirm_publish, Redis result backend & task routes
+    assert get_broker_kind("amqp://shopease:pass@rabbitmq:5672//") == "rabbitmq"
+    assert get_broker_kind("redis://redis:6379/0") == "redis"
+    rmq_app = create_celery_app(broker_override="amqp://shopease:pass@rabbitmq:5672//")
+    assert rmq_app.conf.broker_transport_options.get("confirm_publish") is True
+    assert "knowledge_embeddings" in str(rmq_app.conf.task_routes)
+    assert rmq_app.conf.result_backend.startswith("redis://")
+
+    # 2. Celery follow-up worker runs real Twilio SDK path when mocked credentials & HTTPS URL exist
+    cfg = get_settings()
+    orig_sid, orig_tok, orig_num, orig_base = (
+        cfg.twilio_account_sid,
+        cfg.twilio_auth_token,
+        cfg.twilio_phone_number,
+        cfg.public_base_url,
+    )
+    cfg.twilio_account_sid = "ACtest00000000000000000000000000"
+    cfg.twilio_auth_token = "test_token"
+    cfg.twilio_phone_number = "+15550001111"
+    cfg.public_base_url = "https://voice.shopease.test"
+    try:
+        fake_client = SimpleNamespace(
+            calls=SimpleNamespace(create=lambda **kw: SimpleNamespace(sid="CA_CELERY_LIVE_1"))
+        )
+        with patch("twilio.rest.Client", return_value=fake_client):
+            res = dispatch_followup_task.run({"customer_phone": "+919876543210", "campaign_type": "order_update"})
+        assert res["status"] == "twilio_dispatched"
+        assert res["twilio_sid"] == "CA_CELERY_LIVE_1"
+    finally:
+        cfg.twilio_account_sid, cfg.twilio_auth_token, cfg.twilio_phone_number, cfg.public_base_url = (
+            orig_sid,
+            orig_tok,
+            orig_num,
+            orig_base,
+        )
+
+    # 3. Tenant voice ID updated via settings API wires into TTS synthesis on /voice/process-audio
+    cfg_get = await client.get("/api/settings/agent", headers=admin_headers)
+    assert cfg_get.status_code == 200
+    payload = dict(cfg_get.json())
+    payload["voice_id"] = "CUSTOM_VOICE_HINDI_99"
+    put_res = await client.put("/api/settings/agent", headers=admin_headers, json=payload)
+    assert put_res.status_code == 200
+
+    with patch("app.services.tts_service.TextToSpeechService.synthesize", AsyncMock()) as tts_mock:
+        from app.services.tts_service import TTSResult
+
+        tts_mock.return_value = TTSResult(audio_bytes=b"", audio_id="", provider="fallback", used_fallback=True)
+        pa_res = await client.post(
+            "/voice/process-audio",
+            headers=admin_headers,
+            data={"text_override": "Check order ORD-1001", "caller_phone": "+919876543210"},
+        )
+        assert pa_res.status_code == 200
+        assert tts_mock.await_args.kwargs.get("voice_id_override") == "CUSTOM_VOICE_HINDI_99"
+
+    # 4. Versioned SQL migrations + consolidated SQL analytics endpoints return cleanly
+    factory = get_session_factory()
+    async with factory() as db:
+        rows = (await db.execute(text("SELECT version FROM schema_migrations"))).fetchall()
+        versions = {str(r[0]) for r in rows}
+        assert "001_tenant_did_and_composite_indexes" in versions
+        assert "002_phase4_ai_latency_cost_metering" in versions
+
+        doc = KnowledgeDocument(
+            tenant_id=DEFAULT_TENANT_ID,
+            title="Async Queue Policy",
+            doc_type="policy",
+            content_text="Celery background ingestion indexes knowledge chunks reliably.",
+            chunk_count=1,
+            vector_indexed=False,
+        )
+        db.add(doc)
+        await db.commit()
+        await db.refresh(doc)
+        target_doc_id = doc.id
+
+    assert "shopease.ingest_knowledge_async" in celery_app.tasks
+    assert "shopease.summarize_call_async" in celery_app.tasks
+
+    with patch("app.services.rag_service._try_qdrant_upsert", AsyncMock(return_value=True)):
+        async with factory() as db:
+            ingest_res = await reindex_knowledge_document(db, DEFAULT_TENANT_ID, target_doc_id)
+        assert ingest_res["status"] == "indexed"
+        assert ingest_res["vector_indexed"] is True
+
+    summary_res = await client.get("/api/analytics", headers=admin_headers)
+    insights_res = await client.get("/api/analytics/ai-insights", headers=admin_headers)
+    assert summary_res.status_code == 200
+    assert insights_res.status_code == 200
+    assert "ai_vs_human" in insights_res.json()
+

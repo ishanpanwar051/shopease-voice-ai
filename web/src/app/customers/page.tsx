@@ -6,6 +6,7 @@ import { Plus, Search, User } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatLanguageLabel, toFriendlyError } from "@/lib/format";
 
 interface CustomerRow {
   id: number;
@@ -45,7 +46,7 @@ export default function CustomersPage() {
       const data = await apiRequest<CustomerRow[]>(`/api/customers?${params.toString()}`);
       setRows(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load customers.");
+      setError(toFriendlyError(err, "We couldn't load customer profiles. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -78,7 +79,7 @@ export default function CustomersPage() {
       setShowCreate(false);
       await loadCustomers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create customer.");
+      setError(toFriendlyError(err, "We couldn't add this customer. Please check the details and try again."));
     } finally {
       setSaving(false);
     }
@@ -86,8 +87,8 @@ export default function CustomersPage() {
 
   return (
     <SaaSShell
-      title="Customers CRM"
-      subtitle="Tenant-isolated customer profiles, language preferences, DND compliance, and order history."
+      title="Customers"
+      subtitle="Customer profiles, language preferences, calling consent, and order history."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2">
@@ -106,8 +107,8 @@ export default function CustomersPage() {
             onChange={(e) => setLanguage(e.target.value)}
           >
             <option value="">All languages</option>
-            <option value="en-IN">English (en-IN)</option>
-            <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">Hindi / Hinglish</option>
           </select>
         </div>
 
@@ -132,7 +133,7 @@ export default function CustomersPage() {
               <Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Aarav Verma" />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Phone (E.164)</label>
+              <label className="mb-1 block text-xs font-medium">Phone Number</label>
               <Input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" />
             </div>
             <div>
@@ -146,8 +147,8 @@ export default function CustomersPage() {
                 value={prefLang}
                 onChange={(e) => setPrefLang(e.target.value)}
               >
-                <option value="en-IN">English (en-IN)</option>
-                <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi / Hinglish</option>
               </select>
             </div>
             <div>
@@ -161,7 +162,7 @@ export default function CustomersPage() {
                   checked={optOut}
                   onChange={(e) => setOptOut(e.target.checked)}
                 />
-                Opt-out of outbound promotions
+                Do not call for follow-up campaigns
               </label>
               <Button type="submit" variant="primary" disabled={saving}>
                 {saving ? "Saving..." : "Create"}
@@ -181,7 +182,7 @@ export default function CustomersPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-3">Customer</th>
                 <th className="px-4 py-3">Phone & Email</th>
@@ -206,18 +207,18 @@ export default function CustomersPage() {
                     <div className="text-xs text-[var(--ink-muted)]">{c.email || "No email"}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone="blue">{c.preferred_language}</Badge>
+                    <Badge tone="blue">{formatLanguageLabel(c.preferred_language)}</Badge>
                   </td>
                   <td className="px-4 py-3 font-medium">{c.order_count}</td>
                   <td className="px-4 py-3">
                     <Badge tone={c.marketing_opt_out ? "amber" : "green"}>
-                      {c.marketing_opt_out ? "Opted Out" : "Allowed"}
+                      {c.marketing_opt_out ? "Do Not Call" : "Allowed"}
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link href={`/customers/${c.id}`}>
                       <Button variant="outline" className="px-3 py-1 text-xs">
-                        View CRM
+                        View Profile
                       </Button>
                     </Link>
                   </td>

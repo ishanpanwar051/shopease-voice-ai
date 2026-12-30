@@ -40,5 +40,8 @@ web/out/
 .vercel/
 .vercel_api/
 .hf_deploy/
+artifacts/
 .DS_Store
 Thumbs.db
+
+*.tsbuildinfo

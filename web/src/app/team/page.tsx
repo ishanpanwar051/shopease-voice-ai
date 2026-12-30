@@ -5,6 +5,7 @@ import { Plus, UserCheck } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatRoleLabel, toFriendlyError } from "@/lib/format";
 
 interface TeamMember {
   member_id: number;
@@ -37,7 +38,7 @@ export default function TeamPage() {
       const data = await apiRequest<TeamMember[]>("/api/team");
       setMembers(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load team roster.");
+      setError(toFriendlyError(err, "We couldn't load your team list. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -69,7 +70,7 @@ export default function TeamPage() {
       setShowAdd(false);
       await loadTeam();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add team member.");
+      setError(toFriendlyError(err, "We couldn't add that team member. Please review the details."));
     } finally {
       setSaving(false);
     }
@@ -84,14 +85,14 @@ export default function TeamPage() {
       });
       await loadTeam();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update availability.");
+      setError(toFriendlyError(err, "We couldn't update team availability."));
     }
   }
 
   return (
     <SaaSShell
-      title="Team & Permissions"
-      subtitle="Invite human support specialists, manage admin/agent roles, and control handoff availability."
+      title="Team & Access"
+      subtitle="Invite support staff, assign workspace permissions, and control call transfer availability."
     >
       <div className="mb-5 flex justify-end">
         <Button variant="primary" onClick={() => setShowAdd((v) => !v)}>
@@ -128,9 +129,9 @@ export default function TeamPage() {
             >
               <option value="support_agent">Support Agent</option>
               <option value="manager">Manager</option>
-              <option value="org_admin">Organization Admin</option>
-              <option value="analyst">Analyst</option>
-              <option value="read_only">Read-only User</option>
+              <option value="org_admin">Store Administrator</option>
+              <option value="analyst">Analytics Viewer</option>
+              <option value="read_only">Read-only Viewer</option>
             </select>
             <Button type="submit" variant="primary" disabled={saving}>
               {saving ? "Adding..." : "Create Member"}
@@ -146,12 +147,12 @@ export default function TeamPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-3">Member</th>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Handoff Availability</th>
+                <th className="px-4 py-3">Call Transfer Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
@@ -167,8 +168,8 @@ export default function TeamPage() {
                   </td>
                   <td className="px-4 py-3 text-xs">{m.email}</td>
                   <td className="px-4 py-3">
-                    <Badge tone={m.role === "owner" ? "blue" : m.role === "admin" ? "green" : "neutral"}>
-                      {m.role}
+                    <Badge tone={m.role === "owner" || m.role === "business_owner" || m.role === "super_admin" ? "blue" : m.role === "admin" || m.role === "org_admin" ? "green" : "neutral"}>
+                      {formatRoleLabel(m.role)}
                     </Badge>
                   </td>
                   <td className="px-4 py-3">

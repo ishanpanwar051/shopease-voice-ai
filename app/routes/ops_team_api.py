@@ -7,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db.database import get_db, get_db_diagnostics
+from app.db.database import get_db, get_db_diagnostics, get_read_db
 from app.db.models import CallRecord, TenantMember, User
 from app.services import business_service, livekit_service
 from app.services.metrics_service import get_runtime_snapshot
@@ -15,7 +15,8 @@ from app.services.object_storage import ObjectStorageService
 from app.services.auth_service import (
     TenantContext,
     get_current_tenant_context,
-    hash_password,
+    get_read_tenant_context,
+    hash_password_async,
     normalize_role,
     require_permissions,
 )
@@ -88,8 +89,8 @@ async def issue_livekit_token(
 
 @router.get("/calls/live")
 async def get_live_calls_and_agents(
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Return active calls, escalation queue, and human agent handoff availability."""
     calls_res = await db.execute(
@@ -140,8 +141,8 @@ async def get_live_calls_and_agents(
 
 @router.get("/team")
 async def list_team_members(
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List tenant workspace users with role and escalation availability."""
     res = await db.execute(
@@ -185,11 +186,16 @@ async def add_team_member(
         raise HTTPException(status_code=400, detail="Username or email already registered.")
 
     norm_role = normalize_role(payload.role)
+    if norm_role == "super_admin" and normalize_role(ctx.role) != "super_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only platform administrators can assign the Platform Admin role.",
+        )
     user = User(
         username=payload.username.strip(),
         email=payload.email.strip().lower(),
         full_name=payload.full_name.strip(),
-        hashed_password=hash_password(payload.password),
+        hashed_password=await hash_password_async(payload.password),
         role=norm_role,
         is_active=True,
     )
@@ -262,68 +268,114 @@ async def update_team_member(
 async def get_integrations_status(
     ctx: TenantContext = Depends(get_current_tenant_context),
 ) -> dict[str, object]:
-    """Return modular provider readiness without ever exposing secrets."""
+    """Return service connection readiness without exposing credentials or developer config."""
     cfg = get_settings()
+    is_platform_admin = "platform:superadmin" in (ctx.permissions or set())
+    twilio_ok = cfg.has_twilio_credentials()
+    stt_ok = cfg.has_stt_credentials()
+    tts_ok = cfg.has_tts_credentials()
+    llm_ok = cfg.has_llm_credentials()
+    lk_ok = cfg.has_livekit_credentials()
+    qdrant_ok = cfg.has_qdrant_config()
+    redis_ok = get_state_store().backend_name == "redis"
+
+    providers = [
+        {
+            "id": "twilio",
+            "audience": "merchant",
+            "name": "Phone Calling",
+            "category": "Voice Line",
+            "configured": twilio_ok,
+            "mode": "Connected" if twilio_ok else "Setup Required",
+            "detail": (
+                f"Active business line: {cfg.twilio_phone_number}"
+                if twilio_ok
+                else "Phone calling is not connected yet. Complete the setup to start receiving and making calls."
+            ),
+        },
+        {
+            "id": "stt",
+            "audience": "merchant",
+            "name": "Speech Recognition",
+            "category": "Voice Understanding",
+            "configured": stt_ok,
+            "mode": "Connected" if stt_ok else "Standard Mode",
+            "detail": (
+                "Enhanced live speech recognition is active for Hindi & English."
+                if stt_ok
+                else "Using standard phone speech recognition. Connect a live speech provider for faster streaming accuracy."
+            ),
+        },
+        {
+            "id": "tts",
+            "audience": "merchant",
+            "name": "Assistant Voice Output",
+            "category": "Natural Voice",
+            "configured": tts_ok,
+            "mode": "Connected" if tts_ok else "Standard Voice",
+            "detail": (
+                "Natural Hindi & English voice studio is active."
+                if tts_ok
+                else "Using built-in standard voice. Connect your premium voice provider for studio audio."
+            ),
+        },
+        {
+            "id": "llm",
+            "audience": "merchant",
+            "name": "AI Support Assistant",
+            "category": "Conversation Intelligence",
+            "configured": llm_ok,
+            "mode": "Connected" if llm_ok else "Demo Mode",
+            "detail": (
+                "AI conversation assistant is active using verified store records."
+                if llm_ok
+                else "Demo Mode – Your AI assistant is currently running in demonstration mode."
+            ),
+        },
+        {
+            "id": "livekit",
+            "audience": "merchant",
+            "name": "Browser Voice Calling",
+            "category": "Web Calling",
+            "configured": lk_ok,
+            "mode": "Connected" if lk_ok else "Setup Required",
+            "detail": (
+                "Browser voice calling is active for your support team."
+                if lk_ok
+                else "Browser voice calling is not enabled yet. Complete setup to talk with customers from the browser."
+            ),
+        },
+        {
+            "id": "qdrant",
+            "audience": "admin",
+            "name": "Vector Search Store",
+            "category": "Search Infrastructure",
+            "configured": qdrant_ok,
+            "mode": "Connected" if qdrant_ok else "Built-in Local Index",
+            "detail": (
+                (cfg.qdrant_url or "Qdrant connected")
+                if is_platform_admin
+                else "Policy documents are searchable using built-in store search."
+            ),
+        },
+        {
+            "id": "redis",
+            "audience": "admin",
+            "name": "Cache & Background Queue",
+            "category": "Runtime Infrastructure",
+            "configured": redis_ok,
+            "mode": "Connected" if redis_ok else "Local Memory Mode",
+            "detail": (
+                f"Queue broker configured: {bool(cfg.celery_broker_url or cfg.redis_url)}"
+                if is_platform_admin
+                else "Standard single-node memory mode active."
+            ),
+        },
+    ]
     return {
         "tenant_id": ctx.tenant_id,
-        "providers": [
-            {
-                "id": "twilio",
-                "name": "Twilio Telephony",
-                "category": "Voice & SIP",
-                "configured": cfg.has_twilio_credentials(),
-                "mode": "Live Credentials Ready" if cfg.has_twilio_credentials() else "Credentials Missing",
-                "detail": f"Number: {cfg.twilio_phone_number}" if cfg.twilio_phone_number else "Set TWILIO_ACCOUNT_SID, AUTH_TOKEN, PHONE_NUMBER",
-            },
-            {
-                "id": "stt",
-                "name": f"Speech-to-Text ({cfg.stt_provider})",
-                "category": "Speech AI",
-                "configured": cfg.has_stt_credentials(),
-                "mode": "Live API" if cfg.has_stt_credentials() else "Twilio Speech Recognition Fallback",
-                "detail": "Set DEEPGRAM_API_KEY or OPENAI_API_KEY for WebSocket Media Streams",
-            },
-            {
-                "id": "tts",
-                "name": "ElevenLabs TTS",
-                "category": "Voice Synthesis",
-                "configured": cfg.has_tts_credentials(),
-                "mode": "ElevenLabs Live" if cfg.has_tts_credentials() else "Polly.Aditi Bilingual Fallback",
-                "detail": f"Voice ID: {cfg.elevenlabs_voice_id}",
-            },
-            {
-                "id": "llm",
-                "name": f"LLM ({cfg.llm_provider}:{cfg.gemini_model if cfg.llm_provider == 'gemini' else cfg.openai_model})",
-                "category": "Agent Reasoning",
-                "configured": cfg.has_llm_credentials(),
-                "mode": "Live LLM Active" if cfg.has_llm_credentials() else "Offline Deterministic Fallback",
-                "detail": f"Provider: {cfg.llm_provider}",
-            },
-            {
-                "id": "livekit",
-                "name": "LiveKit WebRTC",
-                "category": "Real-Time Voice",
-                "configured": cfg.has_livekit_credentials(),
-                "mode": "LiveKit Connected" if cfg.has_livekit_credentials() else "Demo Config Status",
-                "detail": cfg.livekit_url or "Set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET",
-            },
-            {
-                "id": "qdrant",
-                "name": "Qdrant Vector Store",
-                "category": "RAG Search",
-                "configured": cfg.has_qdrant_config(),
-                "mode": "Qdrant Remote/Docker" if cfg.has_qdrant_config() else "Local Hybrid DB Fallback",
-                "detail": cfg.qdrant_url or "Set QDRANT_URL=http://localhost:6333",
-            },
-            {
-                "id": "redis",
-                "name": "Redis State & Queue",
-                "category": "Cache & Workers",
-                "configured": get_state_store().backend_name == "redis",
-                "mode": get_state_store().backend_name,
-                "detail": f"Broker URL configured: {bool(cfg.celery_broker_url or cfg.redis_url)}",
-            },
-        ],
+        "is_platform_admin": is_platform_admin,
+        "providers": providers,
     }
 
 
@@ -350,12 +402,21 @@ async def validate_integration_webhook_url(
 async def upload_tenant_asset(
     category: str = Query(default="documents", pattern=r"^(documents|recordings|exports)$"),
     file: UploadFile = File(...),
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("tickets:write")),
 ) -> dict[str, object]:
     """Store tenant file in Object Storage and return an expiring signed download URL."""
-    raw = await file.read()
-    if len(raw) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Upload exceeds 10MB object storage limit.")
+    max_bytes = 10 * 1024 * 1024
+    chunks_in: list[bytes] = []
+    total_read = 0
+    while True:
+        piece = await file.read(1024 * 1024)
+        if not piece:
+            break
+        total_read += len(piece)
+        if total_read > max_bytes:
+            raise HTTPException(status_code=413, detail="Upload exceeds 10MB object storage limit.")
+        chunks_in.append(piece)
+    raw = b"".join(chunks_in)
     storage = ObjectStorageService()
     object_key = storage.store_bytes(ctx.tenant_id, category, file.filename or "asset.bin", raw)
     return storage.create_signed_download_url(object_key, expires_in_seconds=300)
@@ -379,7 +440,7 @@ async def download_signed_asset(
 
 @router.get("/infra/metrics")
 async def get_infrastructure_metrics(
-    ctx: TenantContext = Depends(require_permissions("analytics:read")),
+    ctx: TenantContext = Depends(require_permissions("platform:superadmin")),
 ) -> dict[str, object]:
     """Internal infrastructure monitoring metrics (DB pools, Redis cache, HTTP, LLM, Voice)."""
     cfg = get_settings()

@@ -284,13 +284,14 @@ class Shipment(Base):
     """Courier shipment tracking, delay detection, and expedited delivery confirmation."""
 
     __tablename__ = "shipments"
+    __table_args__ = (UniqueConstraint("tenant_id", "tracking_number", name="uq_tenant_tracking_number"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(
         ForeignKey("tenants.id"), index=True, nullable=False, default=DEFAULT_TENANT_ID
     )
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), unique=True, index=True, nullable=False)
-    tracking_number: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    tracking_number: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     courier_name: Mapped[str] = mapped_column(String(80), nullable=False)
     status: Mapped[str] = mapped_column(String(40), default="in_transit", index=True)
     current_location: Mapped[str] = mapped_column(String(160), default="")
@@ -327,6 +328,9 @@ class CallRecord(Base):
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="in_progress", index=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    ai_turns: Mapped[int] = mapped_column(Integer, default=0)
+    avg_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     resolved_by_ai: Mapped[bool] = mapped_column(Boolean, default=True)
     handoff_required: Mapped[bool] = mapped_column(Boolean, default=False)
     handoff_reason: Mapped[str] = mapped_column(String(255), default="")
@@ -363,6 +367,7 @@ class CallTranscript(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str] = mapped_column(String(16), default="en-IN")
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
     call: Mapped["CallRecord"] = relationship(back_populates="transcripts")
@@ -526,6 +531,7 @@ class AgentConfiguration(Base):
     calling_hours_start: Mapped[str] = mapped_column(String(8), default="09:00")
     calling_hours_end: Mapped[str] = mapped_column(String(8), default="21:00")
     timezone: Mapped[str] = mapped_column(String(48), default="Asia/Kolkata")
+    inbound_phone_number: Mapped[str] = mapped_column(String(32), default="", index=True)
     require_recording_consent: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, onupdate=_utc_now)
 
@@ -598,6 +604,166 @@ class UsageRecord(Base):
     quantity: Mapped[float] = mapped_column(Float, default=1.0)
     period_ym: Mapped[str] = mapped_column(String(7), index=True, nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class MLDatasetVersion(Base):
+    """Versioned dataset provenance & SHA-256 manifest for reproducible ML training."""
+
+    __tablename__ = "ml_dataset_versions"
+    __table_args__ = (UniqueConstraint("name", "version", name="uq_ml_dataset_name_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(48), default="synthetic_experimental")
+    row_count: Mapped[int] = mapped_column(Integer, default=0)
+    sha256_hash: Mapped[str] = mapped_column(String(64), default="")
+    file_path: Mapped[str] = mapped_column(String(255), default="")
+    schema_json: Mapped[str] = mapped_column(Text, default="{}")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class MLModelRegistry(Base):
+    """Tracked ML model registry with explicit human approval gate before production promotion."""
+
+    __tablename__ = "ml_model_registry"
+    __table_args__ = (
+        Index("ix_ml_model_task_status", "task_name", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_name: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    version: Mapped[str] = mapped_column(String(48), nullable=False)
+    mlflow_run_id: Mapped[str] = mapped_column(String(64), default="")
+    artifact_path: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(32), default="candidate", index=True)
+    dataset_version_id: Mapped[int | None] = mapped_column(ForeignKey("ml_dataset_versions.id"), nullable=True)
+    dataset_source: Mapped[str] = mapped_column(String(48), default="synthetic_experimental")
+    metrics_json: Mapped[str] = mapped_column(Text, default="{}")
+    params_json: Mapped[str] = mapped_column(Text, default="{}")
+    feature_schema_json: Mapped[str] = mapped_column(Text, default="{}")
+    is_experimental: Mapped[bool] = mapped_column(Boolean, default=True)
+    approved_by: Mapped[str] = mapped_column(String(120), default="")
+    approval_note: Mapped[str] = mapped_column(String(255), default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class ChurnPrediction(Base):
+    """Tenant-isolated customer churn probability, SHAP explanation & retention recommendation."""
+
+    __tablename__ = "churn_predictions"
+    __table_args__ = (
+        Index("ix_churn_tenant_customer_time", "tenant_id", "customer_id", "predicted_at"),
+        Index("ix_churn_tenant_risk", "tenant_id", "risk_category"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id"), index=True, nullable=False, default=DEFAULT_TENANT_ID
+    )
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True, nullable=False)
+    model_version: Mapped[str] = mapped_column(String(64), default="")
+    dataset_source: Mapped[str] = mapped_column(String(48), default="synthetic_experimental")
+    churn_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_category: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    top_reasons_json: Mapped[str] = mapped_column(Text, default="[]")
+    recommended_action: Mapped[str] = mapped_column(Text, default="")
+    feature_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
+
+
+class SentimentPrediction(Base):
+    """Tenant-isolated multilingual sentiment, emotion & urgency prediction log."""
+
+    __tablename__ = "sentiment_predictions"
+    __table_args__ = (
+        Index("ix_sentiment_tenant_created", "tenant_id", "created_at"),
+        Index("ix_sentiment_tenant_label", "tenant_id", "sentiment"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id"), index=True, nullable=False, default=DEFAULT_TENANT_ID
+    )
+    source_type: Mapped[str] = mapped_column(String(32), default="manual")
+    source_id: Mapped[str] = mapped_column(String(64), default="")
+    text_preview: Mapped[str] = mapped_column(String(300), default="")
+    language: Mapped[str] = mapped_column(String(16), default="en-IN")
+    sentiment: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    emotion: Mapped[str] = mapped_column(String(24), default="neutral")
+    urgency: Mapped[str] = mapped_column(String(16), default="low")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    model_version: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
+
+
+class TicketPriorityPrediction(Base):
+    """Tenant-isolated ML ticket priority suggestion & explainability log."""
+
+    __tablename__ = "ticket_priority_predictions"
+    __table_args__ = (
+        Index("ix_tkt_prio_tenant_created", "tenant_id", "created_at"),
+        Index("ix_tkt_prio_tenant_class", "tenant_id", "predicted_priority"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id"), index=True, nullable=False, default=DEFAULT_TENANT_ID
+    )
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("support_tickets.id"), nullable=True, index=True)
+    predicted_priority: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    probabilities_json: Mapped[str] = mapped_column(Text, default="{}")
+    top_features_json: Mapped[str] = mapped_column(Text, default="[]")
+    escalate_recommended: Mapped[bool] = mapped_column(Boolean, default=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    model_version: Mapped[str] = mapped_column(String(64), default="")
+    dataset_source: Mapped[str] = mapped_column(String(48), default="synthetic_experimental")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
+
+
+class MLDriftReport(Base):
+    """Data drift monitoring snapshot (PSI / KS-test / Evidently)."""
+
+    __tablename__ = "ml_drift_reports"
+    __table_args__ = (Index("ix_drift_task_created", "task_name", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_name: Mapped[str] = mapped_column(String(48), index=True, nullable=False)
+    reference_dataset_version: Mapped[str] = mapped_column(String(64), default="")
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    overall_drift_detected: Mapped[bool] = mapped_column(Boolean, default=False)
+    drift_share: Mapped[float] = mapped_column(Float, default=0.0)
+    feature_drifts_json: Mapped[str] = mapped_column(Text, default="{}")
+    report_engine: Mapped[str] = mapped_column(String(32), default="psi_ks")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
+
+
+class RAGEvalRun(Base):
+    """Historical RAG evaluation metrics comparing retrieval configs & versions."""
+
+    __tablename__ = "rag_eval_runs"
+    __table_args__ = (Index("ix_rag_eval_config_created", "config_name", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    config_name: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    dataset_version: Mapped[str] = mapped_column(String(64), default="rag_eval_v2")
+    num_cases: Mapped[int] = mapped_column(Integer, default=0)
+    precision_at_k: Mapped[float] = mapped_column(Float, default=0.0)
+    recall_at_k: Mapped[float] = mapped_column(Float, default=0.0)
+    mrr: Mapped[float] = mapped_column(Float, default=0.0)
+    ndcg_at_k: Mapped[float] = mapped_column(Float, default=0.0)
+    context_precision: Mapped[float] = mapped_column(Float, default=0.0)
+    context_recall: Mapped[float] = mapped_column(Float, default=0.0)
+    faithfulness: Mapped[float] = mapped_column(Float, default=0.0)
+    answer_relevancy: Mapped[float] = mapped_column(Float, default=0.0)
+    hallucination_risk_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    failures_json: Mapped[str] = mapped_column(Text, default="[]")
+    per_case_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
 
 
 # Compatibility aliases for existing Phase 1-7 imports

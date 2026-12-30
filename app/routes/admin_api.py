@@ -11,7 +11,7 @@ from app.agents.graph import VoiceAgentOrchestrator
 from app.db.database import get_db, get_read_db
 from app.db.models import CallRecord, RefundTransaction
 from app.services import business_service
-from app.services.auth_service import TenantContext, get_current_tenant_context, require_permissions
+from app.services.auth_service import TenantContext, get_current_tenant_context, get_read_tenant_context, require_permissions
 from app.services.llm_service import LLMService
 from app.services.stt_service import detect_language_hint
 
@@ -48,7 +48,7 @@ class SimulatorTurnRequest(BaseModel):
 
 @router.get("/analytics")
 async def get_analytics(
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(get_read_tenant_context),
     db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Return tenant-scoped dashboard KPIs plus breakdown charts data."""
@@ -77,9 +77,18 @@ async def get_analytics(
             else:
                 bucket["inbound"] = int(bucket["inbound"]) + 1
 
+    from app.config import get_settings
+
+    cfg = get_settings()
+    voice_mode = (
+        "live"
+        if cfg.has_twilio_credentials() and cfg.has_llm_credentials()
+        else "demo"
+    )
     return {
         **summary,
         "tenant_name": ctx.tenant.name,
+        "voice_mode": voice_mode,
         "status_breakdown": [{"name": k, "value": v} for k, v in status_counts.items()],
         "language_breakdown": [{"name": k, "value": v} for k, v in language_counts.items()],
         "daily_volume": sorted(daily_counts.values(), key=lambda x: str(x["date"])),
@@ -184,7 +193,7 @@ async def get_call_detail(
 async def update_order_delivery(
     order_number: str,
     payload: DeliveryRescheduleRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Reschedule delivery date/slot for a tenant order."""
@@ -205,7 +214,7 @@ async def update_order_delivery(
 async def cancel_order_endpoint(
     order_number: str,
     payload: CancelOrderRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Cancel an active tenant order."""
@@ -278,7 +287,7 @@ async def review_refund(
 @router.post("/simulator/turn")
 async def simulate_voice_turn(
     payload: SimulatorTurnRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("voice:outbound")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Execute a live multi-agent conversation turn scoped to the active tenant."""
@@ -317,7 +326,17 @@ async def simulate_voice_turn(
         agent_name=turn.agent_name,
         text=turn.reply_text,
         language=turn.language,
+        confidence=turn.confidence,
         tenant_id=ctx.tenant_id,
+        latency_ms=turn.latency_ms,
+    )
+    await business_service.record_turn_metering(
+        db,
+        call_sid=call_sid,
+        tenant_id=ctx.tenant_id,
+        latency_ms=turn.latency_ms,
+        llm_tokens=turn.tokens_used,
+        tts_chars=len(turn.reply_text),
     )
 
     llm = LLMService()
@@ -344,4 +363,6 @@ async def simulate_voice_turn(
         "handoff_required": turn.handoff_required,
         "handoff_reason": turn.handoff_reason,
         "tool_results": turn.tool_results,
+        "confidence": round(turn.confidence, 2),
+        "latency_ms": turn.latency_ms,
     }

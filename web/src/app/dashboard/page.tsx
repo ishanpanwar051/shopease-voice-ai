@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { ArrowRight, Bot, PhoneOutgoing, RefreshCw, RotateCcw, Ticket } from "lucide-react";
 import { AnalyticsSummary, apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 
@@ -28,7 +29,7 @@ export default function DashboardPage() {
       const res = await apiRequest<AnalyticsSummary>("/api/analytics");
       setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load analytics.");
+      setError(toFriendlyError(err, "We couldn't load your dashboard summary. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -41,7 +42,7 @@ export default function DashboardPage() {
   return (
     <SaaSShell
       title="Dashboard"
-      subtitle="Voice operations, autonomous resolution trends, and pending actions"
+      subtitle="Customer call activity, automatic resolutions, and items needing review"
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -58,7 +59,7 @@ export default function DashboardPage() {
           <Link href="/voice-agent">
             <Button variant="outline" className="text-xs">
               <Bot className="h-3.5 w-3.5" />
-              Test Voice Agent
+              Test Phone Assistant
             </Button>
           </Link>
           <Link href="/live-calls">
@@ -90,17 +91,17 @@ export default function DashboardPage() {
             </Card>
 
             <Card>
-              <div className="text-xs font-medium text-[var(--ink-muted)]">AI Resolution Rate</div>
+              <div className="text-xs font-medium text-[var(--ink-muted)]">Auto-Resolved Calls</div>
               <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-[var(--accent)]">
                 {data.ai_resolution_rate}%
               </div>
               <div className="mt-1.5 text-xs text-[var(--ink-muted)]">
-                {data.answered_calls} answered · {data.human_handoff_count} escalated
+                {data.answered_calls} answered · {data.human_handoff_count} transferred
               </div>
             </Card>
 
             <Card>
-              <div className="text-xs font-medium text-[var(--ink-muted)]">Avg Handle Duration</div>
+              <div className="text-xs font-medium text-[var(--ink-muted)]">Average Call Length</div>
               <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">
                 {data.average_duration_seconds}s
               </div>
@@ -112,7 +113,7 @@ export default function DashboardPage() {
             <Card>
               <div className="text-xs font-medium text-[var(--ink-muted)]">Customer Satisfaction</div>
               <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">
-                {data.customer_satisfaction !== null ? `${data.customer_satisfaction} / 5` : "N/A"}
+                {data.customer_satisfaction !== null ? `${data.customer_satisfaction} / 5` : "No ratings yet"}
               </div>
               <div className="mt-1.5 text-xs text-[var(--ink-muted)]">
                 {data.total_customers} customers · {data.total_orders} orders
@@ -142,7 +143,7 @@ export default function DashboardPage() {
               {data.daily_volume.length === 0 ? (
                 <EmptyState
                   title="No call volume recorded yet"
-                  description="Trigger a call or run a test turn in Voice Agent Studio to populate trends."
+                  description="Place a call or run a test conversation in Phone Assistant to see activity trends here."
                 />
               ) : (
                 <div className="h-64 w-full">
@@ -197,7 +198,7 @@ export default function DashboardPage() {
               <div>
                 <h2 className="text-sm font-semibold">Needs Attention</h2>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Supervisor reviews &amp; active customer workflows
+                  Manager reviews &amp; active customer requests
                 </p>
 
                 <div className="mt-4 space-y-3">
@@ -242,12 +243,12 @@ export default function DashboardPage() {
               </div>
 
               <div className="mt-5 flex items-center justify-between border-t border-[var(--border)] pt-3.5 text-xs text-[var(--ink-muted)]">
-                <span>Escalation rate: {data.human_escalation_rate}%</span>
+                <span>Transferred to team: {data.human_escalation_rate}%</span>
                 <Link
                   href="/analytics"
                   className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                 >
-                  Full insights <ArrowRight className="h-3 w-3" />
+                  Support insights <ArrowRight className="h-3 w-3" />
                 </Link>
               </div>
             </Card>
@@ -265,7 +266,7 @@ export default function DashboardPage() {
                 href="/calls"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
               >
-                All call logs <ArrowRight className="h-3.5 w-3.5" />
+                All calls <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
 
@@ -281,8 +282,8 @@ export default function DashboardPage() {
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60 text-xs font-medium text-[var(--ink-muted)]">
                     <tr>
-                      <th className="px-5 py-3">Call SID</th>
-                      <th className="px-5 py-3">Direction</th>
+                      <th className="px-5 py-3">Call Reference</th>
+                      <th className="px-5 py-3">Type</th>
                       <th className="px-5 py-3">Outcome</th>
                       <th className="px-5 py-3">Summary</th>
                       <th className="px-5 py-3 text-right">Details</th>
@@ -297,11 +298,11 @@ export default function DashboardPage() {
                           </Link>
                         </td>
                         <td className="px-5 py-3.5">
-                          <Badge tone="neutral">{act.direction}</Badge>
+                          <Badge tone="neutral">{formatStatusLabel(act.direction)}</Badge>
                         </td>
                         <td className="px-5 py-3.5">
                           <Badge tone={act.status === "completed" ? "green" : "amber"}>
-                            {act.status}
+                            {formatStatusLabel(act.status)}
                           </Badge>
                         </td>
                         <td className="max-w-md truncate px-5 py-3.5 text-xs text-[var(--ink-muted)]">

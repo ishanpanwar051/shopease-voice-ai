@@ -7,6 +7,7 @@ import { ArrowLeft, ShieldCheck, Star } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { toFriendlyError } from "@/lib/format";
 
 interface ProductDetail {
   id: number;
@@ -53,7 +54,7 @@ export default function ProductDetailPage() {
       const data = await apiRequest<ProductDetail>(`/api/products/${params.id}`);
       setProduct(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load product.");
+      setError(toFriendlyError(err, "We couldn't load product details."));
     } finally {
       setLoading(false);
     }
@@ -85,7 +86,7 @@ export default function ProductDetailPage() {
       setIssue("");
       await loadProduct();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save review.");
+      setError(toFriendlyError(err, "We couldn't save this review. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -112,9 +113,9 @@ export default function ProductDetailPage() {
       )}
 
       {loading ? (
-        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading product evidence...</Card>
+        <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading product details...</Card>
       ) : !product ? (
-        <EmptyState title="Product not found" description="Unable to find this product SKU." />
+        <EmptyState title="Product not found" description="We couldn't find this product in your store catalog." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">

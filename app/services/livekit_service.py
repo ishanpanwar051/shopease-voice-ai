@@ -25,8 +25,7 @@ def create_livekit_room_token(
             "room_name": resolved_room,
             "token": "",
             "note": (
-                "LiveKit credentials are not configured in .env "
-                "(set LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET for real-time WebRTC audio rooms)."
+                "Browser voice calling is not enabled yet. Complete setup to talk with customers from your browser."
             ),
         }
 

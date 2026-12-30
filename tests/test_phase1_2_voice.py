@@ -116,9 +116,17 @@ async def test_phase2_silence_retries_and_unclear_speech_flow(client):
 
 
 @pytest.mark.asyncio
-async def test_phase2_process_audio_pipeline(client):
+async def test_phase2_process_audio_pipeline(client, admin_headers):
+    # Unauthenticated calls must be rejected (401)
+    unauth = await client.post(
+        "/voice/process-audio",
+        data={"text_override": "Track my order ORD-1001", "caller_phone": "+919876543210", "call_sid": "CA_PIPE_UNAUTH"},
+    )
+    assert unauth.status_code == 401
+
     resp = await client.post(
         "/voice/process-audio",
+        headers=admin_headers,
         data={"text_override": "Track my order ORD-1001", "caller_phone": "+919876543210", "call_sid": "CA_PIPE_1"},
     )
     assert resp.status_code == 200
@@ -129,8 +137,19 @@ async def test_phase2_process_audio_pipeline(client):
 
 
 def test_phase2_media_stream_websocket():
+    from app.services.auth_service import create_ws_stream_token
+
+    tok = create_ws_stream_token("tenant-shopease-demo", "CA_WS_1")
     with TestClient(app) as sync_client:
-        with sync_client.websocket_connect("/voice/media-stream") as ws:
+        # Unsigned WebSocket frames must close with 4401
+        with sync_client.websocket_connect("/voice/media-stream") as ws_bad:
+            ws_bad.send_json({"event": "start", "start": {"streamSid": "MZ_BAD", "callSid": "CA_BAD"}})
+            msg = ws_bad.receive()
+            assert msg["type"] == "websocket.close"
+            assert msg["code"] == 4401
+
+        # Signed Media Stream token succeeds cleanly
+        with sync_client.websocket_connect(f"/voice/media-stream?token={tok}") as ws:
             ws.send_json({"event": "start", "start": {"streamSid": "MZ123", "callSid": "CA_WS_1"}})
             ws.send_json({"event": "media", "media": {"payload": "////"}})
             ws.send_json({"event": "stop"})

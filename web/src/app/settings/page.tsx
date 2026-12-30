@@ -7,6 +7,7 @@ import { KeyRound, LogOut, Save, Settings, ShieldAlert, Smartphone } from "lucid
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { apiRequest, logoutAllDevices, UserProfile } from "@/lib/api";
+import { formatDeviceLabel, formatLoginReason, formatRoleLabel, toFriendlyError } from "@/lib/format";
 
 interface SessionItem {
   id: string;
@@ -34,7 +35,6 @@ export default function SettingsPage() {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [history, setHistory] = useState<LoginHistoryItem[]>([]);
   const [mfaSecret, setMfaSecret] = useState("");
-  const [mfaUri, setMfaUri] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -52,7 +52,7 @@ export default function SettingsPage() {
       setSessions(s);
       setHistory(h);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load settings.");
+      setError(toFriendlyError(err, "We couldn't load your settings. Please try again."));
     }
   }, []);
 
@@ -73,7 +73,7 @@ export default function SettingsPage() {
       setNotice(res.message);
       await loadSecurity();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save workspace settings.");
+      setError(toFriendlyError(err, "We couldn't save your store profile."));
     } finally {
       setSaving(false);
     }
@@ -86,9 +86,8 @@ export default function SettingsPage() {
         method: "POST",
       });
       setMfaSecret(res.secret);
-      setMfaUri(res.otpauth_uri);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to setup MFA.");
+      setError(toFriendlyError(err, "We couldn't start two-step verification setup."));
     }
   }
 
@@ -101,12 +100,11 @@ export default function SettingsPage() {
         body: JSON.stringify({ code: mfaCode }),
       });
       setMfaSecret("");
-      setMfaUri("");
       setMfaCode("");
-      setNotice("Two-Factor Authentication (TOTP) enabled.");
+      setNotice("Two-step verification is now active on your account.");
       await loadSecurity();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "MFA code invalid.");
+      setError(toFriendlyError(err, "That verification code didn't match. Please try again."));
     }
   }
 
@@ -114,10 +112,10 @@ export default function SettingsPage() {
     setError("");
     try {
       await apiRequest("/auth/mfa/disable", { method: "POST" });
-      setNotice("MFA disabled.");
+      setNotice("Two-step verification has been turned off.");
       await loadSecurity();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to disable MFA.");
+      setError(toFriendlyError(err, "We couldn't turn off two-step verification."));
     }
   }
 
@@ -126,7 +124,7 @@ export default function SettingsPage() {
       await apiRequest(`/auth/sessions/${id}`, { method: "DELETE" });
       await loadSecurity();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to revoke session.");
+      setError(toFriendlyError(err, "We couldn't sign out that device."));
     }
   }
 
@@ -135,14 +133,14 @@ export default function SettingsPage() {
       await logoutAllDevices();
       router.push("/login");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to sign out all devices.");
+      setError(toFriendlyError(err, "We couldn't sign out your other devices."));
     }
   }
 
   return (
     <SaaSShell
-      title="Workspace & Security Settings"
-      subtitle="Manage business profile, TOTP MFA, active device sessions, and login security alerts."
+      title="Store & Account Settings"
+      subtitle="Manage your business profile, two-step verification, active devices, and sign-in alerts."
     >
       {notice && (
         <Card className="mb-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
@@ -167,8 +165,8 @@ export default function SettingsPage() {
               <Input required value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Tenant Workspace ID & Enterprise Role</label>
-              <Input disabled value={profile ? `${profile.tenant_id} (${profile.role})` : ""} />
+              <label className="mb-1 block text-xs font-medium">Your Access Role</label>
+              <Input disabled value={profile ? formatRoleLabel(profile.role) : ""} />
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="primary" disabled={saving || !workspaceName}>
@@ -176,10 +174,10 @@ export default function SettingsPage() {
                 {saving ? "Saving..." : "Update Business Profile"}
               </Button>
               <Link href="/voice-agent">
-                <Button type="button" variant="outline">AI Greetings & Hours</Button>
+                <Button type="button" variant="outline">Greetings &amp; Calling Hours</Button>
               </Link>
               <Link href="/team">
-                <Button type="button" variant="outline">Team & Permissions</Button>
+                <Button type="button" variant="outline">Team Access</Button>
               </Link>
             </div>
           </form>
@@ -189,26 +187,25 @@ export default function SettingsPage() {
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <KeyRound className="h-5 w-5 text-[var(--accent)]" />
-              <h3 className="text-base font-semibold">Multi-Factor Authentication (TOTP)</h3>
+              <h3 className="text-base font-semibold">Two-Step Verification</h3>
             </div>
             <Badge tone={profile?.mfa_enabled ? "green" : "amber"}>
-              {profile?.mfa_enabled ? "MFA Enabled" : "Not Enabled"}
+              {profile?.mfa_enabled ? "Enabled" : "Not Enabled"}
             </Badge>
           </div>
           {profile?.mfa_enabled ? (
             <div className="space-y-3 text-sm">
               <p className="text-[var(--ink-muted)] ">
-                Authenticator TOTP protection is active on your account.
+                Two-step verification is active and protecting your account.
               </p>
               <Button variant="danger" onClick={handleDisableMfa}>
-                Disable MFA
+                Turn Off Two-Step Verification
               </Button>
             </div>
           ) : mfaSecret ? (
             <form onSubmit={handleEnableMfa} className="space-y-3 text-xs">
-              <p>Add this secret to Google Authenticator / 1Password:</p>
+              <p>Enter this setup key into Google Authenticator or 1Password:</p>
               <div className="rounded bg-[var(--surface-muted)] p-2 font-mono break-all ">{mfaSecret}</div>
-              <p className="truncate text-[var(--ink-muted)]">{mfaUri}</p>
               <div className="flex gap-2">
                 <Input
                   placeholder="Enter 6-digit code"
@@ -222,7 +219,7 @@ export default function SettingsPage() {
             </form>
           ) : (
             <Button variant="outline" onClick={handleSetupMfa}>
-              Setup Authenticator MFA
+              Set Up Authenticator App
             </Button>
           )}
         </Card>
@@ -245,7 +242,7 @@ export default function SettingsPage() {
               <div key={s.id} className="flex items-center justify-between rounded-md border border-[var(--border)] p-3 text-xs ">
                 <div>
                   <div className="font-semibold">
-                    {s.device_label} {s.is_current && <Badge tone="blue">Current</Badge>}
+                    {formatDeviceLabel(s.device_label)} {s.is_current && <Badge tone="blue">Current</Badge>}
                   </div>
                   <div className="text-[var(--ink-muted)]">IP: {s.ip_address || "local"}</div>
                 </div>
@@ -268,14 +265,14 @@ export default function SettingsPage() {
           </div>
           <div className="space-y-2 max-h-72 overflow-y-auto">
             {history.map((h) => (
-              <div key={h.id} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs /50">
+              <div key={h.id} className="flex items-center justify-between rounded-md bg-[var(--surface-muted)] px-3 py-2 text-xs">
                 <div>
                   <span className="font-medium">{h.ip_address || "local"}</span>
-                  <span className="ml-2 text-[var(--ink-muted)]">{h.reason}</span>
+                  <span className="ml-2 text-[var(--ink-muted)]">{formatLoginReason(h.reason)}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {h.suspicious && <Badge tone="red">Suspicious IP</Badge>}
-                  <Badge tone={h.success ? "green" : "amber"}>{h.success ? "Success" : "Failed"}</Badge>
+                  {h.suspicious && <Badge tone="red">Unfamiliar Location</Badge>}
+                  <Badge tone={h.success ? "green" : "amber"}>{h.success ? "Signed In" : "Failed"}</Badge>
                 </div>
               </div>
             ))}

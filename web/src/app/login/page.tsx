@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Moon, ShieldCheck, Sun } from "lucide-react";
 import { BrandMark } from "@/components/SaaSShell";
 import { loginWorkspace, verifyMfaLogin } from "@/lib/api";
+import { toFriendlyError } from "@/lib/format";
 import { useTheme } from "@/components/ThemeProvider";
 import { Button, Input } from "@/components/ui";
 
@@ -34,7 +35,7 @@ export default function LoginPage() {
       }
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed.");
+      setError(toFriendlyError(err, "Sign-in did not succeed. Please check your details and try again."));
     } finally {
       setLoading(false);
     }
@@ -48,7 +49,7 @@ export default function LoginPage() {
       await verifyMfaLogin(mfaCode, mfaChallenge);
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "MFA verification failed.");
+      setError(toFriendlyError(err, "Verification code was not accepted. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -84,7 +85,7 @@ export default function LoginPage() {
           </div>
           <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
             <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-            Encrypted workspace sessions · Two-factor ready · Team permissions
+            Protected sessions · Two-step verification · Team access controls
           </div>
         </div>
       </aside>

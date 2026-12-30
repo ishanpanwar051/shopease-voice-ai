@@ -5,6 +5,7 @@ import { BookOpen, Search, Trash2, Upload } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest, getCsrfToken } from "@/lib/api";
+import { formatCategoryLabel, toFriendlyError } from "@/lib/format";
 
 interface KnowledgeDoc {
   id: number;
@@ -52,7 +53,7 @@ export default function KnowledgeBasePage() {
       setDocs(data.documents);
       setQdrantConfigured(data.qdrant_configured);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load Knowledge Base.");
+      setError(toFriendlyError(err, "We couldn't load your policy documents. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -77,7 +78,7 @@ export default function KnowledgeBasePage() {
       setContentText("");
       await loadKnowledge();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to ingest document.");
+      setError(toFriendlyError(err, "We couldn't save this policy document. Please try again."));
     } finally {
       setUploading(false);
     }
@@ -108,7 +109,7 @@ export default function KnowledgeBasePage() {
       setTitle("");
       await loadKnowledge();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "PDF upload failed.");
+      setError(toFriendlyError(err, "We couldn't upload this file. Please try again."));
     } finally {
       setUploading(false);
     }
@@ -126,7 +127,7 @@ export default function KnowledgeBasePage() {
       setSearchBackend(res.backend);
       setHits(res.hits);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Policy search failed.");
+      setError(toFriendlyError(err, "Policy search did not complete. Please try again."));
     }
   }
 
@@ -135,18 +136,18 @@ export default function KnowledgeBasePage() {
       await apiRequest(`/api/knowledge/${id}`, { method: "DELETE" });
       await loadKnowledge();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete document.");
+      setError(toFriendlyError(err, "We couldn't remove this document. Please try again."));
     }
   }
 
   return (
     <SaaSShell
-      title="Help Center & Policy Docs"
-      subtitle="Upload PDFs, shipping policies, FAQs, and manuals used by your AI agent for verified answers."
+      title="Policies & FAQs"
+      subtitle="Upload PDFs, shipping policies, FAQs, and guides used by your assistant to answer questions accurately."
     >
       <div className="mb-4 flex items-center justify-between">
-        <Badge tone={qdrantConfigured ? "green" : "amber"}>
-          Search Index: {qdrantConfigured ? "Smart Policy Index Active" : "Built-in Policy Search"}
+        <Badge tone={qdrantConfigured ? "green" : "neutral"}>
+          Policy Search: {qdrantConfigured ? "Enhanced Search Active" : "Built-in Store Search"}
         </Badge>
       </div>
 
@@ -194,7 +195,7 @@ export default function KnowledgeBasePage() {
               onChange={(e) => setContentText(e.target.value)}
             />
             <Button type="submit" variant="primary" disabled={uploading}>
-              Save & Index Policy
+              Save Policy
             </Button>
           </form>
 
@@ -222,20 +223,20 @@ export default function KnowledgeBasePage() {
             />
             <Button type="submit" variant="primary">
               <Search className="h-4 w-4" />
-              Retrieve
+              Search
             </Button>
           </form>
           {searchBackend && (
-            <p className="mt-2 text-xs text-[var(--ink-muted)]">Retrieved via {searchBackend}</p>
+            <p className="mt-2 text-xs text-[var(--ink-muted)]">Top matching policy answers</p>
           )}
           <div className="mt-4 space-y-2">
             {hits.map((h, i) => (
               <div key={`${h.doc_id}-${i}`} className="rounded-md border border-[var(--border)] p-3 text-sm ">
                 <div className="flex items-center justify-between text-xs font-medium text-[var(--accent)]">
                   <span>
-                    {h.title} ({h.doc_type})
+                    {h.title} ({formatCategoryLabel(h.doc_type)})
                   </span>
-                  <span>Score: {h.score}</span>
+                  <span>Match: {Math.min(100, Math.round(h.score * 100))}%</span>
                 </div>
                 <p className="mt-1 text-xs text-[var(--ink-muted)] ">{h.snippet}</p>
               </div>
@@ -247,7 +248,7 @@ export default function KnowledgeBasePage() {
       {loading ? (
         <Card className="py-10 text-center text-sm text-[var(--ink-muted)]">Loading documents...</Card>
       ) : docs.length === 0 ? (
-        <EmptyState title="No Policy Documents" description="Upload store policies or FAQs so your AI agent can answer accurately." />
+        <EmptyState title="No Policy Documents" description="Upload store policies or FAQs so your phone assistant can answer accurately." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {docs.map((d) => (
@@ -258,14 +259,12 @@ export default function KnowledgeBasePage() {
                   <div>
                     <h4 className="font-semibold">{d.title}</h4>
                     <p className="text-xs text-[var(--ink-muted)]">
-                      {d.doc_type} · {d.chunk_count} chunks · {d.filename || "inline text"}
+                      {formatCategoryLabel(d.doc_type)} · {d.chunk_count} sections · {d.filename || "Saved note"}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge tone={d.vector_indexed ? "green" : "neutral"}>
-                    {d.vector_indexed ? "Indexed" : "Active"}
-                  </Badge>
+                  <Badge tone="green">Ready</Badge>
                   <Button variant="ghost" className="p-1.5 text-red-600" onClick={() => handleDelete(d.id)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>

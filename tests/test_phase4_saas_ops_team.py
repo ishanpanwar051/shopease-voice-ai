@@ -94,8 +94,31 @@ async def test_phase4_livekit_live_calls_team_rbac_and_integrations(client):
 
     int_res = await client.get("/api/integrations", headers=hdr)
     assert int_res.status_code == 200
-    ids = {p["id"] for p in int_res.json()["providers"]}
+    int_body = int_res.json()
+    assert int_body["is_platform_admin"] is False
+    providers = int_body["providers"]
+    ids = {p["id"] for p in providers}
     assert {"twilio", "stt", "tts", "llm", "livekit", "qdrant", "redis"}.issubset(ids)
+    assert all(p.get("audience") in {"merchant", "admin"} for p in providers)
+    twilio_item = next(p for p in providers if p["id"] == "twilio")
+    if not twilio_item["configured"]:
+        assert "Phone calling is not connected yet" in twilio_item["detail"]
+    for p in providers:
+        assert "AUTH_TOKEN" not in p["detail"] and "API_SECRET" not in p["detail"]
+
+    # Non-super_admin cannot assign super_admin role via /api/team
+    escalate_res = await client.post(
+        "/api/team",
+        headers=hdr,
+        json={
+            "full_name": "Rogue Super",
+            "username": "rogue_super_test",
+            "email": "rogue_super@example.com",
+            "password": "Password123!",
+            "role": "super_admin",
+        },
+    )
+    assert escalate_res.status_code in (403, 422)
 
     ws_res = await client.patch("/api/workspace", headers=hdr, json={"name": "Phase4 Ops Renamed"})
     assert ws_res.status_code == 200

@@ -29,10 +29,11 @@ class LLMResult:
     tokens_used: int = 0
 
 
-def _fallback_extract_intent(user_message: str) -> dict[str, str]:
-    """Deterministic keyword & regex extractor used when no LLM API key is configured."""
+def _fallback_extract_intent(user_message: str) -> dict[str, object]:
+    """Deterministic bilingual keyword & regex extractor with confidence score."""
     text = user_message.lower()
     order_match = ORDER_PATTERN.search(user_message)
+    trk_match = TRK_PATTERN.search(user_message)
     date_match = DATE_PATTERN.search(user_message)
 
     slot = ""
@@ -44,20 +45,90 @@ def _fallback_extract_intent(user_message: str) -> dict[str, str]:
         slot = "06:00 PM - 09:00 PM"
 
     intent = "customer_support"
-    if any(w in text for w in ("human", "representative", "manager", "real person", "agent se baat", "insaan", "transfer", "escalate", "angry", "lawyer", "legal")):
-        intent = "human_handoff"
-    elif any(w in text for w in ("refund", "money back", "return", "paise wapas", "wapsi")):
-        intent = "refund"
-    elif any(w in text for w in ("expedite", "faster delivery", "3 days", "where is my", "tracking", "shipment", "courier", "delayed", "not arrived", "kahan pahuncha", "late")):
-        intent = "delivery_tracking"
-    elif any(w in text for w in ("order", "status", "reschedule", "cancel", "shift", "kab aayega")):
-        intent = "order_management"
-    elif any(w in text for w in ("product", "quality", "review", "rating", "price", "cost", "warranty", "stock", "earbuds", "watch", "smartwatch", "keyboard", "charger", "kitne ka", "specs", "good")):
-        intent = "product_info"
+    confidence = 0.55
 
-    trk_match = TRK_PATTERN.search(user_message)
+    if any(
+        w in text
+        for w in (
+            "human", "representative", "manager", "real person", "agent se baat",
+            "insaan", "transfer", "escalate", "angry", "lawyer", "legal",
+            "इंसान", "ट्रांसफर", "मैनेजर",
+        )
+    ):
+        intent = "human_handoff"
+        confidence = 0.92
+    elif (
+        any(w in text for w in ("policy", "policies", "faq", "rules", "terms", "पॉलिसी", "नियम"))
+        and order_match is None
+        and not any(w in text for w in ("i want", "karna", "chahiye", "need a refund", "request"))
+    ):
+        intent = "customer_support"
+        confidence = 0.85
+    elif any(
+        w in text
+        for w in (
+            "refund", "money back", "return", "paise wapas", "wapsi",
+            "रिफंड", "वापसी", "पैसे वापस",
+        )
+    ):
+        intent = "refund"
+        confidence = 0.90 if order_match else 0.80
+    elif any(
+        w in text
+        for w in (
+            "expedite", "faster delivery", "fast delivery", "jaldi delivery", "jaldi",
+            "2 days", "3 days", "where is", "tracking", "track",
+            "shipment", "courier", "delayed", "delay", "not arrived", "kahan pahuncha",
+            "kahan hai", "kab pahunchega", "kab tak", "late", "location", "dispatch",
+            "कहां पहुंचा", "कहाँ", "कहां है", "कहाँ है", "पहुंचेगा", "कब तक", "ट्रैक", "डिलीवरी",
+        )
+    ) or (trk_match is not None):
+        delivery_signals = (
+            "expedite", "faster", "fast", "jaldi", "2 days", "3 days", "where is",
+            "shipment", "courier", "delay", "location", "kahan", "kab tak",
+            "pahunchega", "late", "not arrived", "tracking", "कहां", "कहाँ", "पहुंचेगा", "कब तक",
+        )
+        # Differentiate explicit "cancel/reschedule order ORD-..." vs location/delay/expedite inquiries:
+        if any(w in text for w in ("cancel", "radd", "reschedule", "shift", "slot", "badal")):
+            intent = "order_management"
+            confidence = 0.88
+        elif "order" in text and order_match and not any(w in text for w in delivery_signals):
+            intent = "order_management"
+            confidence = 0.88
+        elif "track" in text and "order" in text and order_match and "where" not in text and "location" not in text and "shipment" not in text:
+            intent = "order_management"
+            confidence = 0.86
+        else:
+            intent = "delivery_tracking"
+            confidence = 0.90 if (order_match or trk_match) else 0.78
+    elif any(
+        w in text
+        for w in (
+            "order", "status", "reschedule", "cancel", "shift", "kab aayega",
+            "ऑर्डर", "रद्द", "कब आएगा",
+        )
+    ) or order_match is not None:
+        intent = "order_management"
+        confidence = 0.88 if order_match else 0.76
+    elif any(
+        w in text
+        for w in (
+            "product", "quality", "review", "rating", "price", "cost", "warranty",
+            "stock", "earbuds", "watch", "smartwatch", "keyboard", "charger",
+            "kitne ka", "specs", "good", "kaisa", "प्रोडक्ट", "वारंटी", "कीमत",
+        )
+    ):
+        intent = "product_info"
+        confidence = 0.84
+    elif any(w in text for w in ("policy", "faq", "help", "madad", "namaste", "hello", "hi", "ticket", "complaint", "मदद", "नमस्ते", "पॉलिसी")):
+        intent = "customer_support"
+        confidence = 0.75
+    else:
+        confidence = 0.35
+
     return {
         "intent": intent,
+        "confidence": confidence,
         "order_number": f"ORD-{order_match.group(1).upper()}" if order_match else "",
         "tracking_number": f"TRK-{trk_match.group(1).upper()}" if trk_match else "",
         "delivery_date": date_match.group(1) if date_match else "",
@@ -88,12 +159,16 @@ class LLMService:
         messages: list[dict[str, str]],
         temperature: float = 0.3,
         max_tokens: int = 240,
+        provider_override: str = "",
+        model_override: str = "",
     ) -> LLMResult:
-        """Generate a voice-friendly response with automatic secondary provider fallback."""
-        primary = self.settings.llm_provider.lower()
+        """Generate a voice-friendly response with tenant provider override & circuit breaker failover."""
+        primary = (provider_override or self.settings.llm_provider).lower()
         secondary = "openai" if primary == "gemini" else "gemini"
 
-        first = await self._invoke_provider(primary, system_prompt, messages, temperature, max_tokens)
+        first = await self._invoke_provider(
+            primary, system_prompt, messages, temperature, max_tokens, model_override=model_override
+        )
         if not first.used_fallback and first.text:
             record_llm_metric(first.provider, ok=True, tokens_used=first.tokens_used)
             return first
@@ -120,6 +195,7 @@ class LLMService:
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int = 240,
+        model_override: str = "",
     ) -> LLMResult:
         if self._is_circuit_open(provider):
             return LLMResult(
@@ -129,8 +205,8 @@ class LLMService:
                 error=f"{provider} circuit breaker is open.",
             )
         if provider == "openai":
-            return await self._call_openai(system_prompt, messages, temperature, max_tokens)
-        return await self._call_gemini(system_prompt, messages, temperature, max_tokens)
+            return await self._call_openai(system_prompt, messages, temperature, max_tokens, model_override=model_override)
+        return await self._call_gemini(system_prompt, messages, temperature, max_tokens, model_override=model_override)
 
     async def _call_gemini(
         self,
@@ -138,6 +214,7 @@ class LLMService:
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int = 240,
+        model_override: str = "",
     ) -> LLMResult:
         api_key = self.settings.gemini_api_key.strip()
         if not api_key:
@@ -153,7 +230,8 @@ class LLMService:
             role = "model" if msg.get("role") == "assistant" else "user"
             contents.append({"role": role, "parts": [{"text": msg.get("content", "")}]})
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.settings.gemini_model}:generateContent"
+        active_model = model_override.strip() or self.settings.gemini_model
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
@@ -173,7 +251,7 @@ class LLMService:
                 tokens = int(data.get("usageMetadata", {}).get("totalTokenCount", 0) or 0)
                 return LLMResult(
                     text=text,
-                    provider=f"gemini:{self.settings.gemini_model}",
+                    provider=f"gemini:{active_model}",
                     tokens_used=tokens,
                 )
             except httpx.HTTPStatusError as exc:
@@ -205,6 +283,7 @@ class LLMService:
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int = 240,
+        model_override: str = "",
     ) -> LLMResult:
         api_key = self.settings.openai_api_key.strip()
         if not api_key:
@@ -220,13 +299,14 @@ class LLMService:
             for m in messages[-10:]
         ]
 
+        active_model = model_override.strip() or self.settings.openai_model
         try:
             async with httpx.AsyncClient(timeout=18.0) as client:
                 resp = await client.post(
                     "https://api.openai.com/v1/chat/completions",
                     headers={"Authorization": f"Bearer {api_key}"},
                     json={
-                        "model": self.settings.openai_model,
+                        "model": active_model,
                         "messages": chat_messages,
                         "temperature": temperature,
                         "max_tokens": max_tokens,
@@ -239,7 +319,7 @@ class LLMService:
             tokens = int(data.get("usage", {}).get("total_tokens", 0) or 0)
             return LLMResult(
                 text=text,
-                provider=f"openai:{self.settings.openai_model}",
+                provider=f"openai:{active_model}",
                 tokens_used=tokens,
             )
         except Exception as exc:
@@ -251,8 +331,10 @@ class LLMService:
         self,
         user_message: str,
         history: list[dict[str, str]],
-    ) -> dict[str, str]:
-        """Classify caller intent and extract structured entities (with offline fallback)."""
+        provider_override: str = "",
+        model_override: str = "",
+    ) -> dict[str, object]:
+        """Classify caller intent, confidence score, and structured entities (with offline fallback)."""
         fallback = _fallback_extract_intent(user_message)
         if not self.settings.has_llm_credentials():
             return fallback
@@ -264,11 +346,18 @@ class LLMService:
             "Classify the user message into exactly one intent from: "
             "order_management, delivery_tracking, refund, product_info, customer_support, human_handoff. "
             "Use delivery_tracking specifically for courier location, shipment tracking, delivery delays, or expedited/faster delivery requests. "
-            "Return ONLY valid JSON with keys: intent, order_number, tracking_number, delivery_date, "
+            "Return ONLY valid JSON with keys: intent, confidence (0.0 to 1.0 float), order_number, tracking_number, delivery_date, "
             "delivery_slot, product_query, refund_reason. Use empty string when unknown."
         )
         context_msgs = history[-4:] + [{"role": "user", "content": user_message}]
-        result = await self.generate_reply(classifier_prompt, context_msgs, temperature=0.0, max_tokens=140)
+        result = await self.generate_reply(
+            classifier_prompt,
+            context_msgs,
+            temperature=0.0,
+            max_tokens=160,
+            provider_override=provider_override,
+            model_override=model_override,
+        )
         if result.used_fallback or not result.text:
             return fallback
 
@@ -286,8 +375,13 @@ class LLMService:
             intent = parsed.get("intent", fallback["intent"])
             if intent not in valid_intents:
                 intent = fallback["intent"]
+            try:
+                conf = min(1.0, max(0.0, float(parsed.get("confidence", 0.85))))
+            except (TypeError, ValueError):
+                conf = float(fallback["confidence"])
             return {
                 "intent": intent,
+                "confidence": conf,
                 "order_number": str(parsed.get("order_number") or fallback["order_number"]),
                 "tracking_number": str(parsed.get("tracking_number") or fallback.get("tracking_number", "")),
                 "delivery_date": str(parsed.get("delivery_date") or fallback["delivery_date"]),

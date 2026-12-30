@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Moon, ShieldCheck, Sun } from "lucide-react";
 import { BrandMark } from "@/components/SaaSShell";
 import { signupWorkspace } from "@/lib/api";
+import { toFriendlyError } from "@/lib/format";
 import { useTheme } from "@/components/ThemeProvider";
 import { Button, Input } from "@/components/ui";
 
@@ -34,7 +35,7 @@ export default function SignupPage() {
       });
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Signup failed.");
+      setError(toFriendlyError(err, "We could not create your workspace. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -59,7 +60,7 @@ export default function SignupPage() {
 
         <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-          Private store workspaces · Usage tracking · Activity audit log
+          Private store workspaces · Usage tracking · Team activity history
         </div>
       </aside>
 

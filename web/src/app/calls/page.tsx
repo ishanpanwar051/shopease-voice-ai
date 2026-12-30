@@ -6,6 +6,7 @@ import { PhoneCall } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface CallRow {
   id: number;
@@ -36,7 +37,7 @@ export default function CallsHistoryPage() {
       const data = await apiRequest<CallRow[]>(`/api/calls${qs}`);
       setCalls(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load call history.");
+      setError(toFriendlyError(err, "We couldn't load call history. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -48,8 +49,8 @@ export default function CallsHistoryPage() {
 
   return (
     <SaaSShell
-      title="Call History & Logs"
-      subtitle="Search inbound/outbound customer calls, AI resolution outcomes, durations, and transcripts."
+      title="Call History"
+      subtitle="Review incoming and outgoing customer calls, resolution outcomes, durations, and transcripts."
     >
       <div className="mb-5 flex items-center justify-between gap-3">
         <select
@@ -57,12 +58,12 @@ export default function CallsHistoryPage() {
           value={direction}
           onChange={(e) => setDirection(e.target.value)}
         >
-          <option value="">All directions</option>
-          <option value="inbound">Inbound</option>
-          <option value="outbound">Outbound</option>
+          <option value="">All call types</option>
+          <option value="inbound">Incoming Calls</option>
+          <option value="outbound">Outgoing Calls</option>
         </select>
         <Link href="/live-calls">
-          <Button variant="primary">Open Live Monitor</Button>
+          <Button variant="primary">View Live Calls</Button>
         </Link>
       </div>
 
@@ -82,12 +83,12 @@ export default function CallsHistoryPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]">
               <tr>
-                <th className="px-4 py-3">Call SID</th>
-                <th className="px-4 py-3">Direction & Numbers</th>
-                <th className="px-4 py-3">Duration</th>
-                <th className="px-4 py-3">Resolution</th>
+                <th className="px-4 py-3">Call Reference</th>
+                <th className="px-4 py-3">Call Details</th>
+                <th className="px-4 py-3">Length</th>
+                <th className="px-4 py-3">Outcome</th>
                 <th className="px-4 py-3">Summary</th>
                 <th className="px-4 py-3 text-right">Transcript</th>
               </tr>
@@ -102,7 +103,7 @@ export default function CallsHistoryPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">
-                    <Badge tone="blue">{c.direction}</Badge>
+                    <Badge tone="blue">{formatStatusLabel(c.direction)}</Badge>
                     <p className="mt-1 text-xs text-[var(--ink-muted)]">
                       {c.from_number} → {c.to_number}
                     </p>
@@ -110,11 +111,11 @@ export default function CallsHistoryPage() {
                   <td className="px-4 py-3">{c.duration_seconds}s</td>
                   <td className="px-4 py-3">
                     <Badge tone={c.handoff_required ? "amber" : "green"}>
-                      {c.handoff_required ? "Escalated" : c.status}
+                      {c.handoff_required ? "Transferred to Team" : formatStatusLabel(c.status)}
                     </Badge>
                   </td>
                   <td className="px-4 py-3 max-w-xs truncate text-xs text-[var(--ink-muted)] ">
-                    {c.summary || "Transcript stored"}
+                    {c.summary || "Conversation recorded"}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Link href={`/calls/${c.call_sid}`}>

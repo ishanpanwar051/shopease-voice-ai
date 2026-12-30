@@ -6,10 +6,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db.database import get_db
+from app.db.database import get_db, get_read_db
 from app.db.models import AgentConfiguration, KnowledgeDocument
 from app.services import business_service, rag_service, ticket_service
-from app.services.auth_service import TenantContext, get_current_tenant_context, require_permissions
+from app.services.auth_service import (
+    TenantContext,
+    get_current_tenant_context,
+    get_read_tenant_context,
+    require_permissions,
+)
 from app.services.state_store import get_state_store
 
 router = APIRouter(tags=["Knowledge Base, Tickets & AI Agent"])
@@ -36,7 +41,7 @@ class CreateTicketRequest(BaseModel):
     customer_id: int = Field(..., ge=1)
     subject: str = Field(..., min_length=3, max_length=200)
     category: str = Field(default="general", max_length=64)
-    priority: str = Field(default="medium", pattern=r"^(low|medium|high|urgent)$")
+    priority: str = Field(default="medium", pattern=r"^(low|medium|high|urgent|critical)$")
     order_number: str = Field(default="", max_length=40)
     message: str = Field(..., min_length=2, max_length=3000)
 
@@ -52,7 +57,7 @@ class UpdateTicketRequest(BaseModel):
     """Payload to transition support ticket status, priority, or assignment."""
 
     status: str | None = Field(default=None, pattern=r"^(open|in_progress|waiting_customer|resolved|closed)$")
-    priority: str | None = Field(default=None, pattern=r"^(low|medium|high|urgent)$")
+    priority: str | None = Field(default=None, pattern=r"^(low|medium|high|urgent|critical)$")
     assigned_to_user_id: str | None = Field(default=None, max_length=64)
 
 
@@ -71,13 +76,14 @@ class AgentConfigUpdateRequest(BaseModel):
     calling_hours_start: str = Field(default="09:00", pattern=r"^\d{2}:\d{2}$")
     calling_hours_end: str = Field(default="21:00", pattern=r"^\d{2}:\d{2}$")
     timezone: str = Field(default="Asia/Kolkata", max_length=48)
+    inbound_phone_number: str = Field(default="", max_length=32)
     require_recording_consent: bool = Field(default=True)
 
 
 @router.get("/knowledge")
 async def list_knowledge_docs(
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """List tenant-scoped Knowledge Base documents and vector backend readiness."""
     res = await db.execute(
@@ -107,7 +113,7 @@ async def list_knowledge_docs(
 @router.post("/knowledge", status_code=201)
 async def create_knowledge_doc(
     payload: CreateKnowledgeTextRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Ingest text policy, FAQ, manual, or warranty content into RAG."""
@@ -136,14 +142,26 @@ async def upload_knowledge_file(
     title: str = Form(...),
     doc_type: str = Form(default="manual"),
     file: UploadFile = File(...),
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Upload PDF, TXT, or Markdown policy/manual and index into RAG."""
-    raw = await file.read()
-    if len(raw) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File exceeds 5MB upload limit.")
-    extracted = rag_service.extract_text_from_upload(file.filename or "upload.txt", raw)
+    max_bytes = 5 * 1024 * 1024
+    chunks_in: list[bytes] = []
+    total_read = 0
+    while True:
+        piece = await file.read(1024 * 1024)
+        if not piece:
+            break
+        total_read += len(piece)
+        if total_read > max_bytes:
+            raise HTTPException(status_code=413, detail="File exceeds 5MB upload limit.")
+        chunks_in.append(piece)
+    raw = b"".join(chunks_in)
+    fname = (file.filename or "upload.txt").strip()
+    if fname.lower().endswith(".pdf") and not raw.lstrip().startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Invalid PDF file header.")
+    extracted = await rag_service.extract_text_from_upload_async(fname, raw)
     ok, msg, doc = await rag_service.ingest_knowledge_document(
         db,
         tenant_id=ctx.tenant_id,
@@ -179,7 +197,7 @@ async def search_knowledge_endpoint(
 @router.delete("/knowledge/{doc_id}")
 async def delete_knowledge_doc(
     doc_id: int,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Remove a tenant Knowledge Base document."""
@@ -190,6 +208,7 @@ async def delete_knowledge_doc(
     )
     if doc is None:
         raise HTTPException(status_code=404, detail="Knowledge document not found.")
+    await rag_service.delete_knowledge_vectors(ctx.tenant_id, doc_id)
     await db.delete(doc)
     await db.commit()
     return {"message": f"Deleted '{doc.title}'."}
@@ -199,8 +218,8 @@ async def delete_knowledge_doc(
 async def list_tickets_endpoint(
     status: str = Query(default=""),
     priority: str = Query(default=""),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List tenant-scoped support tickets."""
     return await ticket_service.list_tickets(
@@ -211,10 +230,13 @@ async def list_tickets_endpoint(
 @router.post("/tickets", status_code=201)
 async def create_ticket_endpoint(
     payload: CreateTicketRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("tickets:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Create a support ticket linked to a tenant customer."""
+    ok_q, msg_q = await business_service.check_subscription_quota(db, ctx.tenant_id, "tickets_created")
+    if not ok_q:
+        raise HTTPException(status_code=429, detail=msg_q)
     ok, msg, ticket = await ticket_service.create_ticket(
         db,
         tenant_id=ctx.tenant_id,
@@ -235,8 +257,8 @@ async def create_ticket_endpoint(
 @router.get("/tickets/{ticket_id}")
 async def get_ticket_endpoint(
     ticket_id: int,
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Retrieve ticket metadata and chronological replies/notes."""
     detail = await ticket_service.get_ticket_detail(db, tenant_id=ctx.tenant_id, ticket_id=ticket_id)
@@ -249,7 +271,7 @@ async def get_ticket_endpoint(
 async def reply_to_ticket(
     ticket_id: int,
     payload: AddTicketMessageRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("tickets:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Add an agent reply or internal note to a ticket."""
@@ -271,7 +293,7 @@ async def reply_to_ticket(
 async def update_ticket_endpoint(
     ticket_id: int,
     payload: UpdateTicketRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("tickets:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Update ticket status, priority, or agent assignee."""
@@ -318,6 +340,7 @@ async def get_agent_config(
             "calling_hours_start": cfg.calling_hours_start,
             "calling_hours_end": cfg.calling_hours_end,
             "timezone": cfg.timezone,
+            "inbound_phone_number": cfg.inbound_phone_number,
             "require_recording_consent": cfg.require_recording_consent,
         }
 

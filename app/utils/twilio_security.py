@@ -15,7 +15,7 @@ async def verify_twilio_signature(request: Request) -> None:
     Skipped in local dev when disabled so local tunnel/curl testing works smoothly.
     """
     settings = get_settings()
-    if not settings.twilio_validate_signature:
+    if not settings.should_validate_twilio_signature():
         return
 
     auth_token = settings.twilio_auth_token.strip()

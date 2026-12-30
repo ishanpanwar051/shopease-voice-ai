@@ -38,6 +38,7 @@ from app.services.auth_service import (
     get_permissions_for_role,
     hash_opaque_token,
     hash_password,
+    hash_password_async,
     issue_session_tokens,
     resolve_user_membership,
     revoke_all_user_sessions,
@@ -158,7 +159,7 @@ async def signup_tenant(
         username=payload.username.strip(),
         email=payload.email.strip().lower(),
         full_name=payload.full_name.strip(),
-        hashed_password=hash_password(payload.password),
+        hashed_password=await hash_password_async(payload.password),
         role="business_owner",
         is_active=True,
         email_verified=False,
@@ -471,7 +472,7 @@ async def reset_password(
     user = await db.scalar(select(User).where(User.id == rec.user_id))
     if user is None:
         raise HTTPException(status_code=404, detail="User not found.")
-    user.hashed_password = hash_password(payload.new_password)
+    user.hashed_password = await hash_password_async(payload.new_password)
     user.failed_login_attempts = 0
     user.locked_until = None
     rec.used = True
@@ -536,9 +537,9 @@ async def verify_mfa_code(
     # Otherwise verify enrollment using active caller session
     ctx = await get_current_tenant_context(request=request, db=db, settings=settings)
     if not ctx.user.mfa_secret:
-        raise HTTPException(status_code=400, detail="Run /auth/mfa/setup before verifying.")
+        raise HTTPException(status_code=400, detail="Start two-step verification setup before entering a code.")
     if not pyotp.TOTP(ctx.user.mfa_secret).verify(payload.code.strip(), valid_window=1):
-        raise HTTPException(status_code=400, detail="Invalid 6-digit TOTP code.")
+        raise HTTPException(status_code=400, detail="That verification code did not match. Please try again.")
     ctx.user.mfa_enabled = True
     await db.commit()
     return TokenResponse(
@@ -618,7 +619,7 @@ async def google_oauth_callback(
             username=re.sub(r"[^a-zA-Z0-9_.-]", "", email.split("@")[0])[:40] + f"_{secrets.token_hex(2)}",
             email=email,
             full_name=str(claims.get("name", email)),
-            hashed_password=hash_password(secrets.token_urlsafe(32)),
+            hashed_password=await hash_password_async(secrets.token_urlsafe(32)),
             role="business_owner",
             is_active=True,
             email_verified=True,

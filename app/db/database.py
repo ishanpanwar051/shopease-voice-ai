@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool, StaticPool
 
 from app.config import get_settings
 
@@ -55,16 +56,32 @@ def _attach_slow_query_monitor(engine: AsyncEngine) -> None:
             )
 
 
+def _attach_sqlite_pragmas(engine: AsyncEngine) -> None:
+    """Configure SQLite WAL mode and busy_timeout for safe concurrent async workloads."""
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _on_sqlite_connect(dbapi_conn, _connection_record):
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=5000")
+        finally:
+            cursor.close()
+
+
 def _build_engine(database_url: str) -> AsyncEngine:
-    """Create an async engine tuned for PostgreSQL/PgBouncer or lightweight SQLite."""
+    """Create an async engine tuned for PostgreSQL/PgBouncer or concurrent WAL SQLite."""
     settings = get_settings()
     if database_url.startswith("sqlite"):
+        is_mem = ":memory:" in database_url
         engine = create_async_engine(
             database_url,
             echo=False,
-            pool_pre_ping=True,
-            connect_args={"check_same_thread": False},
+            poolclass=StaticPool if is_mem else NullPool,
+            connect_args={"check_same_thread": False, "timeout": 30},
         )
+        _attach_sqlite_pragmas(engine)
     else:
         connect_args: dict[str, object] = {
             "server_settings": {"statement_timeout": str(settings.db_statement_timeout_ms)},
@@ -215,6 +232,9 @@ async def init_db() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        from app.db.migrations import apply_versioned_migrations
+
+        await apply_versioned_migrations(conn, db_url.startswith("sqlite"))
     logger.info("Database schema initialized (%s)", db_url.split("@")[-1])
 
 

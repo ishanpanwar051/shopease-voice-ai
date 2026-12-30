@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatLanguageLabel, formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface CustomerDetail {
   id: number;
@@ -60,14 +61,14 @@ export default function CustomerDetailPage() {
   useEffect(() => {
     apiRequest<CustomerDetail>(`/api/customers/${params.id}`)
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load customer."))
+      .catch((err) => setError(toFriendlyError(err, "We couldn't load this customer profile.")))
       .finally(() => setLoading(false));
   }, [params.id]);
 
   return (
     <SaaSShell
       title={data ? data.name : "Customer Profile"}
-      subtitle={data ? `${data.phone} · ${data.external_customer_id}` : "CRM interaction overview"}
+      subtitle={data ? `${data.phone} · ${data.external_customer_id}` : "Customer history & preferences"}
     >
       <div className="mb-4">
         <Link href="/customers">
@@ -92,14 +93,14 @@ export default function CustomerDetailPage() {
             <Card>
               <p className="text-xs text-[var(--ink-muted)]">Preferred Language</p>
               <div className="mt-2">
-                <Badge tone="blue">{data.preferred_language}</Badge>
+                <Badge tone="blue">{formatLanguageLabel(data.preferred_language)}</Badge>
               </div>
             </Card>
             <Card>
-              <p className="text-xs text-[var(--ink-muted)]">Outbound Calling</p>
+              <p className="text-xs text-[var(--ink-muted)]">Follow-Up Calling</p>
               <div className="mt-2">
                 <Badge tone={data.marketing_opt_out ? "amber" : "green"}>
-                  {data.marketing_opt_out ? "DND / Opted Out" : "Consent Active"}
+                  {data.marketing_opt_out ? "Do Not Call" : "Allowed"}
                 </Badge>
               </div>
             </Card>
@@ -135,7 +136,7 @@ export default function CustomerDetailPage() {
                         </td>
                         <td className="py-2.5 pr-4">{o.items_summary}</td>
                         <td className="py-2.5 pr-4">
-                          <Badge>{o.status}</Badge>
+                          <Badge>{formatStatusLabel(o.status)}</Badge>
                         </td>
                         <td className="py-2.5 pr-4">Rs. {o.total_amount}</td>
                         <td className="py-2.5 font-mono text-xs">{o.tracking_number || "—"}</td>
@@ -158,7 +159,7 @@ export default function CustomerDetailPage() {
                     <div key={c.call_sid} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xs">{c.call_sid}</span>
-                        <Badge tone={c.resolved_by_ai ? "green" : "amber"}>{c.status}</Badge>
+                        <Badge tone={c.resolved_by_ai ? "green" : "amber"}>{formatStatusLabel(c.status)}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-[var(--ink-muted)] ">
                         {c.summary || `${c.direction} call (${c.duration_seconds}s)`}
@@ -179,7 +180,7 @@ export default function CustomerDetailPage() {
                     <div key={t.id} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">{t.ticket_number}</span>
-                        <Badge tone="blue">{t.status}</Badge>
+                        <Badge tone="blue">{formatStatusLabel(t.status)}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-[var(--ink-muted)]">{t.subject}</p>
                     </div>
@@ -188,7 +189,7 @@ export default function CustomerDetailPage() {
                     <div key={r.id} className="rounded-md border border-[var(--border)] p-3 ">
                       <div className="flex items-center justify-between">
                         <span className="font-medium">Refund #{r.id} — Rs. {r.amount}</span>
-                        <Badge tone={r.status === "approved" ? "green" : "amber"}>{r.status}</Badge>
+                        <Badge tone={r.status === "approved" ? "green" : "amber"}>{formatStatusLabel(r.status)}</Badge>
                       </div>
                       <p className="mt-1 text-xs text-[var(--ink-muted)]">{r.reason}</p>
                     </div>

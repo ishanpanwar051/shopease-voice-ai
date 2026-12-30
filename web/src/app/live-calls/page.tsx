@@ -6,6 +6,7 @@ import { PhoneOutgoing, Radio, RefreshCw, UserCheck } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatRoleLabel, formatStatusLabel, formatLanguageLabel, toFriendlyError } from "@/lib/format";
 
 interface LiveState {
   active_calls: {
@@ -56,7 +57,7 @@ export default function LiveCallsPage() {
       const data = await apiRequest<LiveState>("/api/calls/live");
       setLive(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch live call monitor.");
+      setError(toFriendlyError(err, "We couldn't refresh live calls right now. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -78,10 +79,10 @@ export default function LiveCallsPage() {
         method: "POST",
         body: JSON.stringify({ to_number: phone }),
       });
-      setNotice(`Outbound call started! Reference ID: ${res.call_sid || "queued"}`);
+      setNotice(`Outbound call started. Reference: ${res.call_sid || "queued"}`);
       await loadLive();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Outbound call failed.");
+      setError(toFriendlyError(err, "We couldn't place this call. Please check your phone connection and try again."));
     } finally {
       setCalling(false);
     }
@@ -96,19 +97,19 @@ export default function LiveCallsPage() {
       });
       setLkResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Voice room session failed.");
+      setError(toFriendlyError(err, "We couldn't open a browser voice session. Please try again."));
     }
   }
 
   return (
     <SaaSShell
-      title="Live Call Monitoring"
-      subtitle="Monitor in-progress calls, escalation queue, team availability, and browser voice rooms."
+      title="Live Calls"
+      subtitle="Monitor ongoing customer calls, team transfers, agent availability, and browser calling."
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
           <Radio className="h-4 w-4 text-emerald-500" />
-          Auto-refreshing every 8 seconds
+          Updates automatically every 8 seconds
         </div>
         <Button variant="outline" className="px-3 py-1.5 text-xs" onClick={loadLive}>
           <RefreshCw className="h-3.5 w-3.5" />
@@ -149,27 +150,31 @@ export default function LiveCallsPage() {
 
         <Card>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-base font-semibold">Browser Voice Room</h3>
+            <h3 className="text-base font-semibold">Browser Voice Session</h3>
             <Badge tone={lkResult?.livekit_configured ? "green" : "amber"}>
-              {lkResult ? lkResult.mode : "On-Demand Token"}
+              {lkResult ? (lkResult.livekit_configured ? "Connected" : "Demo Mode") : "Web Calling"}
             </Badge>
           </div>
           <div className="flex flex-wrap gap-2">
             <Input
               className="flex-1"
-              placeholder="Room name (optional)"
+              placeholder="Session name (optional)"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
             />
             <Button variant="outline" onClick={handleLiveKitToken}>
-              Generate Room Token
+              Start Web Call
             </Button>
           </div>
           {lkResult && (
-            <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-xs /50">
-              <p className="font-medium">{lkResult.note}</p>
-              <p className="mt-1 font-mono text-[var(--ink-muted)]">
-                Room: {lkResult.room_name} {lkResult.livekit_url ? `· ${lkResult.livekit_url}` : ""}
+            <div className="mt-3 rounded-md bg-[var(--surface-muted)] p-3 text-xs">
+              <p className="font-medium">
+                {lkResult.livekit_configured
+                  ? lkResult.note
+                  : "Demo Mode – Browser voice calling is not enabled yet. Complete setup in Connected Services to start live web calls."}
+              </p>
+              <p className="mt-1 text-[var(--ink-muted)]">
+                Session: {lkResult.room_name}
               </p>
             </div>
           )}
@@ -178,13 +183,13 @@ export default function LiveCallsPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <h3 className="mb-3 text-base font-semibold">Active & Escalated Calls</h3>
+          <h3 className="mb-3 text-base font-semibold">Active &amp; Transferred Calls</h3>
           {loading ? (
-            <p className="py-8 text-center text-sm text-[var(--ink-muted)]">Loading live call queue...</p>
+            <p className="py-8 text-center text-sm text-[var(--ink-muted)]">Loading live calls...</p>
           ) : !live || live.active_calls.length === 0 ? (
             <EmptyState
-              title="No active calls or pending handoffs"
-              description="Live inbound/outbound calls and escalated conversations appear here in real time."
+              title="No active calls right now"
+              description="Live incoming/outgoing calls and team transfers appear here in real time."
             />
           ) : (
             <div className="space-y-3">
@@ -196,13 +201,13 @@ export default function LiveCallsPage() {
                     </Link>
                     <div className="flex items-center gap-2">
                       <Badge tone={c.handoff_required ? "red" : "green"}>
-                        {c.handoff_required ? "Human Handoff" : c.status}
+                        {c.handoff_required ? "Needs Team Follow-Up" : formatStatusLabel(c.status)}
                       </Badge>
-                      <Badge>{c.direction}</Badge>
+                      <Badge>{formatStatusLabel(c.direction)}</Badge>
                     </div>
                   </div>
                   <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                    From {c.from_number} to {c.to_number} · {c.language}
+                    From {c.from_number} to {c.to_number} · {formatLanguageLabel(c.language)}
                   </p>
                   {c.handoff_reason && (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{c.handoff_reason}</p>
@@ -216,10 +221,10 @@ export default function LiveCallsPage() {
         <Card>
           <div className="mb-3 flex items-center gap-2">
             <UserCheck className="h-4 w-4 text-emerald-600" />
-            <h3 className="text-base font-semibold">Human Handoff Agents</h3>
+            <h3 className="text-base font-semibold">Support Team Availability</h3>
           </div>
           {!live || live.agents.length === 0 ? (
-            <p className="text-sm text-[var(--ink-muted)]">No agents registered yet.</p>
+            <p className="text-sm text-[var(--ink-muted)]">No team members added yet.</p>
           ) : (
             <div className="space-y-2.5">
               {live.agents.map((a) => (
@@ -229,10 +234,10 @@ export default function LiveCallsPage() {
                 >
                   <div>
                     <p className="font-medium">{a.name}</p>
-                    <p className="text-xs text-[var(--ink-muted)]">{a.role}</p>
+                    <p className="text-xs text-[var(--ink-muted)]">{formatRoleLabel(a.role)}</p>
                   </div>
                   <Badge tone={a.is_available ? "green" : "neutral"}>
-                    {a.is_available ? "Online" : "Busy"}
+                    {a.is_available ? "Available" : "Away"}
                   </Badge>
                 </div>
               ))}

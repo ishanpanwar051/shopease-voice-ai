@@ -6,6 +6,7 @@ import { Plus, Search } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface OrderRow {
   id: number;
@@ -56,7 +57,7 @@ export default function OrdersPage() {
       const data = await apiRequest<OrderRow[]>(`/api/orders?${params.toString()}`);
       setOrders(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load orders.");
+      setError(toFriendlyError(err, "We couldn't load orders. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -100,7 +101,7 @@ export default function OrdersPage() {
       setShowCreate(false);
       await loadOrders();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create order.");
+      setError(toFriendlyError(err, "We couldn't create that order. Please try again."));
     } finally {
       setSaving(false);
     }
@@ -108,8 +109,8 @@ export default function OrdersPage() {
 
   return (
     <SaaSShell
-      title="Orders Management"
-      subtitle="Live tenant order lookup, payment status, courier tracking numbers, and delivery control."
+      title="Orders"
+      subtitle="Search customer orders, payment status, courier tracking numbers, and delivery schedules."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2">
@@ -150,7 +151,7 @@ export default function OrdersPage() {
 
       {showCreate && (
         <Card className="mb-5">
-          <h3 className="mb-3 text-base font-semibold">Create Tenant Order</h3>
+          <h3 className="mb-3 text-base font-semibold">Create Order</h3>
           <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium">Customer</label>
@@ -206,7 +207,7 @@ export default function OrdersPage() {
                   checked={expeditedAvailable}
                   onChange={(e) => setExpeditedAvailable(e.target.checked)}
                 />
-                Courier Express Supported
+                Express Shipping Eligible
               </label>
               <Button type="submit" variant="primary" disabled={saving}>
                 {saving ? "Creating..." : "Create"}
@@ -223,7 +224,7 @@ export default function OrdersPage() {
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]  /60">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs uppercase text-[var(--ink-muted)]">
               <tr>
                 <th className="px-4 py-3">Order #</th>
                 <th className="px-4 py-3">Customer</th>
@@ -256,7 +257,7 @@ export default function OrdersPage() {
                             : "blue"
                       }
                     >
-                      {o.is_delayed ? `${o.status} (delayed)` : o.status}
+                      {o.is_delayed ? `${formatStatusLabel(o.status)} (Delayed)` : formatStatusLabel(o.status)}
                     </Badge>
                   </td>
                   <td className="px-4 py-3">

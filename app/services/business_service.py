@@ -3,7 +3,7 @@
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.db.models import (
     RefundTransaction,
     ReturnRequest,
     Shipment,
+    Subscription,
     SupportTicket,
     UsageRecord,
 )
@@ -75,6 +76,83 @@ async def record_usage(
             period_ym=period,
         )
     )
+
+
+def estimate_turn_cost_usd(
+    llm_tokens: int = 0,
+    tts_chars: int = 0,
+    voice_seconds: float = 0.0,
+) -> float:
+    """Estimate transparent unit cost (USD) across LLM tokens, ElevenLabs TTS chars, and PSTN/STT minutes."""
+    llm_cost = (max(0, llm_tokens) / 1000.0) * 0.00015
+    tts_cost = (max(0, tts_chars) / 1000.0) * 0.00030
+    voice_cost = (max(0.0, voice_seconds) / 60.0) * 0.014
+    return round(llm_cost + tts_cost + voice_cost, 6)
+
+
+async def record_turn_metering(
+    db: AsyncSession,
+    call_sid: str,
+    tenant_id: str,
+    latency_ms: float = 0.0,
+    llm_tokens: int = 0,
+    tts_chars: int = 0,
+    voice_seconds: float = 0.0,
+) -> float:
+    """Persist per-turn latency & cost onto CallRecord and monthly UsageRecord counters."""
+    turn_cost = estimate_turn_cost_usd(llm_tokens=llm_tokens, tts_chars=tts_chars, voice_seconds=voice_seconds)
+    record = await db.scalar(
+        select(CallRecord).where(CallRecord.call_sid == call_sid, CallRecord.tenant_id == tenant_id)
+    )
+    if record is not None:
+        prev_turns = int(record.ai_turns or 0)
+        new_turns = prev_turns + 1
+        prev_avg = float(record.avg_latency_ms or 0.0)
+        record.ai_turns = new_turns
+        if latency_ms > 0:
+            record.avg_latency_ms = round(((prev_avg * prev_turns) + latency_ms) / new_turns, 2)
+        record.estimated_cost_usd = round(float(record.estimated_cost_usd or 0.0) + turn_cost, 6)
+
+    if llm_tokens > 0:
+        await record_usage(db, tenant_id=tenant_id, metric_name="llm_tokens", quantity=float(llm_tokens))
+    if tts_chars > 0:
+        await record_usage(db, tenant_id=tenant_id, metric_name="tts_characters", quantity=float(tts_chars))
+    if turn_cost > 0:
+        await record_usage(db, tenant_id=tenant_id, metric_name="estimated_cost_usd", quantity=turn_cost)
+    await db.commit()
+    return turn_cost
+
+
+async def check_subscription_quota(
+    db: AsyncSession,
+    tenant_id: str,
+    metric_name: str,
+) -> tuple[bool, str]:
+    """Enforce monthly Subscription limits cleanly before creating metered calls or tickets."""
+    sub = await db.scalar(select(Subscription).where(Subscription.tenant_id == tenant_id))
+    if sub is not None and sub.status.lower() == "suspended":
+        return False, "Subscription is suspended. Please update billing to continue."
+
+    limit_map = {
+        "calls_count": int(sub.monthly_call_limit) if sub else 500,
+        "tickets_created": int(sub.monthly_ticket_limit) if sub else 1000,
+    }
+    limit = limit_map.get(metric_name)
+    if limit is None or limit <= 0:
+        return True, ""
+
+    period_ym = datetime.now(timezone.utc).strftime("%Y-%m")
+    used = await db.scalar(
+        select(func.coalesce(func.sum(UsageRecord.quantity), 0.0)).where(
+            UsageRecord.tenant_id == tenant_id,
+            UsageRecord.period_ym == period_ym,
+            UsageRecord.metric_name == metric_name,
+        )
+    ) or 0.0
+    if float(used) >= limit:
+        label = "monthly call" if metric_name == "calls_count" else "monthly ticket"
+        return False, f"Tenant {label} quota reached ({int(used)}/{limit} for {period_ym}). Upgrade plan to continue."
+    return True, ""
 
 
 async def get_customer_by_phone(
@@ -363,12 +441,16 @@ async def review_refund_request(
 async def search_products(
     db: AsyncSession, query: str, tenant_id: str = DEFAULT_TENANT_ID
 ) -> list[Product]:
-    """Search tenant-scoped store products."""
+    """Search tenant-scoped store products with multi-token matching for natural questions."""
+    import re
+
     base_stmt = select(Product).options(selectinload(Product.reviews)).where(Product.tenant_id == tenant_id)
-    if not query.strip():
+    cleaned = query.strip()
+    if not cleaned:
         result = await db.execute(base_stmt.order_by(Product.id))
         return list(result.scalars().all())
-    q = f"%{query.strip()}%"
+
+    q = f"%{cleaned}%"
     result = await db.execute(
         base_stmt.where(
             or_(
@@ -379,7 +461,32 @@ async def search_products(
             )
         )
     )
-    return list(result.scalars().all())
+    direct = list(result.scalars().all())
+    if direct:
+        return direct
+
+    stopwords = {
+        "this", "that", "what", "when", "where", "which", "about", "with", "good", "best",
+        "quality", "review", "reviews", "rating", "price", "cost", "warranty", "stock",
+        "details", "specs", "tell", "check", "please", "product", "item", "have", "does",
+        "kitne", "kaisa", "kaisi", "accha", "batao", "bataiye", "iska", "iski", "hain",
+    }
+    tokens = [
+        tok for tok in re.findall(r"[a-zA-Z0-9\u0900-\u097f]{3,}", cleaned.lower())
+        if tok not in stopwords
+    ]
+    if not tokens:
+        return []
+
+    all_prods = list((await db.execute(base_stmt.order_by(Product.id))).scalars().all())
+    scored: list[tuple[int, Product]] = []
+    for p in all_prods:
+        hay = f"{p.name} {p.category} {p.sku} {p.description}".lower()
+        hits = sum(1 for t in tokens if t in hay)
+        if hits > 0:
+            scored.append((hits, p))
+    scored.sort(key=lambda pair: (-pair[0], pair[1].id))
+    return [p for _, p in scored]
 
 
 async def get_or_create_call_record(
@@ -424,6 +531,7 @@ async def append_transcript(
     language: str = "en-IN",
     confidence: float = 1.0,
     tenant_id: str = DEFAULT_TENANT_ID,
+    latency_ms: float = 0.0,
 ) -> CallTranscript:
     """Persist a single conversational turn to call_transcripts."""
     entry = CallTranscript(
@@ -434,6 +542,7 @@ async def append_transcript(
         text=text,
         language=language,
         confidence=confidence,
+        latency_ms=latency_ms,
     )
     db.add(entry)
     await db.commit()
@@ -477,47 +586,64 @@ async def finalize_call_record(
 async def get_analytics_summary(
     db: AsyncSession, tenant_id: str = DEFAULT_TENANT_ID
 ) -> dict[str, object]:
-    """Compute real-time tenant-scoped call, ticket, CSAT, and refund metrics."""
-    total_calls = await db.scalar(
-        select(func.count(CallRecord.id)).where(CallRecord.tenant_id == tenant_id)
-    ) or 0
-    inbound_calls = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id, CallRecord.direction == "inbound"
+    """Compute real-time tenant-scoped call, ticket, CSAT, and refund metrics using consolidated SQL aggregates."""
+    call_stats = (
+        await db.execute(
+            select(
+                func.count(CallRecord.id),
+                func.coalesce(func.sum(case((CallRecord.direction == "inbound", 1), else_=0)), 0),
+                func.coalesce(func.sum(case((CallRecord.direction == "outbound", 1), else_=0)), 0),
+                func.coalesce(
+                    func.sum(case((CallRecord.status.in_(["completed", "transferred"]), 1), else_=0)),
+                    0,
+                ),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (CallRecord.status.in_(["no-answer", "busy", "failed", "canceled"]), 1),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(func.avg(CallRecord.duration_seconds), 0.0),
+                func.coalesce(func.sum(case((CallRecord.handoff_required.is_(True), 1), else_=0)), 0),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                (CallRecord.resolved_by_ai.is_(True)) & (CallRecord.handoff_required.is_(False)),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+            ).where(CallRecord.tenant_id == tenant_id)
         )
-    ) or 0
-    outbound_calls = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id, CallRecord.direction == "outbound"
-        )
-    ) or 0
-    successful_calls = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id,
-            CallRecord.status.in_(["completed", "transferred"]),
-        )
-    ) or 0
-    missed_calls = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id,
-            CallRecord.status.in_(["no-answer", "busy", "failed", "canceled"]),
-        )
-    ) or 0
-    avg_duration = await db.scalar(
-        select(func.avg(CallRecord.duration_seconds)).where(CallRecord.tenant_id == tenant_id)
-    ) or 0.0
-    handoff_count = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id, CallRecord.handoff_required.is_(True)
-        )
-    ) or 0
-    ai_resolved_count = await db.scalar(
-        select(func.count(CallRecord.id)).where(
-            CallRecord.tenant_id == tenant_id,
-            CallRecord.resolved_by_ai.is_(True),
-            CallRecord.handoff_required.is_(False),
-        )
-    ) or 0
+    ).one()
+
+    (
+        total_calls,
+        inbound_calls,
+        outbound_calls,
+        successful_calls,
+        missed_calls,
+        avg_duration,
+        handoff_count,
+        ai_resolved_count,
+    ) = call_stats
+
+    total_calls = int(total_calls or 0)
+    inbound_calls = int(inbound_calls or 0)
+    outbound_calls = int(outbound_calls or 0)
+    successful_calls = int(successful_calls or 0)
+    missed_calls = int(missed_calls or 0)
+    avg_duration = float(avg_duration or 0.0)
+    handoff_count = int(handoff_count or 0)
+    ai_resolved_count = int(ai_resolved_count or 0)
+
     pending_refunds = await db.scalar(
         select(func.count(RefundTransaction.id)).where(
             RefundTransaction.tenant_id == tenant_id,
@@ -543,15 +669,15 @@ async def get_analytics_summary(
     human_escalation_rate = round((handoff_count / total_calls) * 100.0, 1) if total_calls else 0.0
 
     return {
-        "total_calls": int(total_calls),
-        "inbound_calls": int(inbound_calls),
-        "outbound_calls": int(outbound_calls),
-        "successful_calls": int(successful_calls),
-        "answered_calls": int(successful_calls),
-        "missed_calls": int(missed_calls),
-        "average_duration_seconds": round(float(avg_duration), 1),
+        "total_calls": total_calls,
+        "inbound_calls": inbound_calls,
+        "outbound_calls": outbound_calls,
+        "successful_calls": successful_calls,
+        "answered_calls": successful_calls,
+        "missed_calls": missed_calls,
+        "average_duration_seconds": round(avg_duration, 1),
         "ai_resolution_rate": ai_resolution_rate,
-        "human_handoff_count": int(handoff_count),
+        "human_handoff_count": handoff_count,
         "human_escalation_rate": human_escalation_rate,
         "customer_satisfaction": round(float(avg_csat), 2) if avg_csat is not None else None,
         "pending_refunds": int(pending_refunds),

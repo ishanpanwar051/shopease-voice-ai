@@ -25,7 +25,9 @@ class Settings(BaseSettings):
     twilio_phone_number: str = ""
     human_support_phone_number: str = ""
     twilio_validate_signature: bool = False
+    allow_unsigned_webhooks: bool = False
     use_media_streams: bool = False
+    trusted_proxy_cidrs: str = "127.0.0.1,::1"
 
     # Phase 2: Speech-to-Text & Text-to-Speech
     stt_provider: str = "deepgram"
@@ -75,6 +77,7 @@ class Settings(BaseSettings):
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     celery_broker_url: str = ""
+    celery_result_backend: str = ""
     s3_bucket: str = ""
     s3_endpoint_url: str = ""
     s3_region: str = "ap-south-1"
@@ -112,6 +115,16 @@ class Settings(BaseSettings):
             self.twilio_account_sid.strip()
             and self.twilio_auth_token.strip()
             and self.twilio_phone_number.strip()
+        )
+
+    def should_validate_twilio_signature(self) -> bool:
+        """Enforce Twilio webhook signatures when configured or in production with live Twilio credentials."""
+        if self.twilio_validate_signature:
+            return True
+        return (
+            self.app_env.lower() == "production"
+            and self.has_twilio_credentials()
+            and not self.allow_unsigned_webhooks
         )
 
     def has_stt_credentials(self) -> bool:

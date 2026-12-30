@@ -6,6 +6,7 @@ import { Search, Truck, Zap } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface ShipmentRow {
   id: number;
@@ -42,7 +43,7 @@ export default function ShipmentsPage() {
       );
       setShipments(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load shipments.");
+      setError(toFriendlyError(err, "We couldn't load shipments. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -63,7 +64,7 @@ export default function ShipmentsPage() {
       );
       setLookupResult(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Tracking number not found.");
+      setError(toFriendlyError(err, "No matching shipment or order was found."));
     }
   }
 
@@ -77,14 +78,14 @@ export default function ShipmentsPage() {
       setNotice(res.message);
       await loadShipments();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to expedite delivery.");
+      setError(toFriendlyError(err, "Express delivery upgrade could not be requested."));
     }
   }
 
   return (
     <SaaSShell
-      title="Shipment Tracking"
-      subtitle="Verified courier tracking updates with timestamps, delay monitoring, and strict expedited checks."
+      title="Shipments"
+      subtitle="Track packages, monitor delivery delays, and review faster delivery eligibility."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <form onSubmit={handleLookup} className="flex flex-1 flex-wrap items-center gap-2">
@@ -132,7 +133,7 @@ export default function ShipmentsPage() {
                 {lookupResult.courier_name} · {lookupResult.tracking_number}
               </span>
             </div>
-            <Badge tone={lookupResult.is_delayed ? "red" : "green"}>{lookupResult.status}</Badge>
+            <Badge tone={lookupResult.is_delayed ? "red" : "green"}>{formatStatusLabel(lookupResult.status)}</Badge>
           </div>
           <p className="mt-2 text-sm">
             Latest scan: <strong>{lookupResult.current_location}</strong>{" "}
@@ -165,7 +166,7 @@ export default function ShipmentsPage() {
                   </p>
                 </div>
                 <Badge tone={s.is_delayed ? "red" : s.status === "delivered" ? "green" : "blue"}>
-                  {s.is_delayed ? "Delayed" : s.status}
+                  {s.is_delayed ? "Delayed" : formatStatusLabel(s.status)}
                 </Badge>
               </div>
               <div className="mt-3 space-y-1 text-sm">

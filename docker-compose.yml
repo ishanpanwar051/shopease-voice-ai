@@ -60,12 +60,28 @@ services:
       DATABASE_URL: postgresql+asyncpg://shopease:shopease_dev_password@postgres:5432/shopease_db
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
     depends_on:
       redis:
         condition: service_healthy
       postgres:
         condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    profiles: ["rabbitmq"]
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: shopease
+      RABBITMQ_DEFAULT_PASS: shopease_rabbit_dev
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   web:
     build:

@@ -88,6 +88,7 @@ class TextToSpeechService:
         self,
         text: str,
         output_format: str = "mp3_44100_128",
+        voice_id_override: str = "",
     ) -> TTSResult:
         """
         Convert text into natural speech bytes using ElevenLabs.
@@ -105,7 +106,7 @@ class TextToSpeechService:
                 error="ELEVENLABS_API_KEY is not configured; using Twilio Polly fallback.",
             )
 
-        voice_id = self.settings.elevenlabs_voice_id.strip()
+        voice_id = voice_id_override.strip() or self.settings.elevenlabs_voice_id.strip()
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
         media_type = "audio/basic" if output_format == "ulaw_8000" else "audio/mpeg"
 

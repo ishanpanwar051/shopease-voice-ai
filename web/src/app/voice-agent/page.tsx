@@ -5,6 +5,7 @@ import { Play, Save } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatIntentLabel, formatSpecialistLabel, toFriendlyError } from "@/lib/format";
 
 interface AgentSettings {
   business_name: string;
@@ -13,6 +14,7 @@ interface AgentSettings {
   greeting_hi: string;
   voice_provider: string;
   voice_id: string;
+  inbound_phone_number?: string;
   llm_provider: string;
   llm_model: string;
   supported_languages: string;
@@ -31,6 +33,8 @@ interface SimulatorResult {
   requires_human_approval: boolean;
   handoff_required: boolean;
   tool_results: string[];
+  confidence?: number;
+  latency_ms?: number;
 }
 
 export default function VoiceAgentPage() {
@@ -48,7 +52,7 @@ export default function VoiceAgentPage() {
   useEffect(() => {
     apiRequest<AgentSettings>("/api/settings/agent")
       .then(setCfg)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load agent settings."));
+      .catch((err) => setError(toFriendlyError(err, "We couldn't load your assistant settings.")));
   }, []);
 
   async function handleSave(e: React.FormEvent) {
@@ -64,7 +68,7 @@ export default function VoiceAgentPage() {
       });
       setNotice(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save configuration.");
+      setError(toFriendlyError(err, "We couldn't save your assistant settings."));
     } finally {
       setSaving(false);
     }
@@ -82,7 +86,7 @@ export default function VoiceAgentPage() {
       setSimSid(res.call_sid);
       setSimReply(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Simulator call failed.");
+      setError(toFriendlyError(err, "We couldn't complete this test conversation. Please try again."));
     } finally {
       setSimBusy(false);
     }
@@ -90,8 +94,8 @@ export default function VoiceAgentPage() {
 
   return (
     <SaaSShell
-      title="Voice Agent Studio"
-      subtitle="Multilingual greetings, calling windows, and live conversation simulator"
+      title="Phone Assistant Setup"
+      subtitle="Customize greetings, business calling hours, phone numbers, and preview customer replies."
     >
       {notice && (
         <div className="mb-4 rounded-md border border-emerald-600/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
@@ -107,11 +111,11 @@ export default function VoiceAgentPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <div className="mb-4 border-b border-[var(--border)] pb-3">
-            <h3 className="text-sm font-semibold">Persona &amp; Compliance Rules</h3>
-            <p className="text-xs text-[var(--ink-muted)]">Tenant-scoped prompts and calling-hour guardrails</p>
+            <h3 className="text-sm font-semibold">Greetings &amp; Calling Rules</h3>
+            <p className="text-xs text-[var(--ink-muted)]">Store greetings, phone line, and business calling window</p>
           </div>
           {!cfg ? (
-            <p className="font-mono text-xs text-[var(--ink-muted)]">Loading settings...</p>
+            <p className="text-xs text-[var(--ink-muted)]">Loading assistant settings...</p>
           ) : (
             <form onSubmit={handleSave} className="space-y-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -123,7 +127,7 @@ export default function VoiceAgentPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Agent Name</label>
+                  <label className="mb-1 block text-xs font-medium">Assistant Name</label>
                   <Input
                     value={cfg.agent_name}
                     onChange={(e) => setCfg({ ...cfg, agent_name: e.target.value })}
@@ -146,14 +150,33 @@ export default function VoiceAgentPage() {
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Calling Window Start (IST)</label>
+                  <label className="mb-1 block text-xs font-medium">Support Phone Number</label>
+                  <Input
+                    placeholder="+15551234567"
+                    className="font-mono text-xs"
+                    value={cfg.inbound_phone_number ?? ""}
+                    onChange={(e) => setCfg({ ...cfg, inbound_phone_number: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Voice Style ID</label>
+                  <Input
+                    className="font-mono text-xs"
+                    value={cfg.voice_id}
+                    onChange={(e) => setCfg({ ...cfg, voice_id: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Calling Hours Start (IST)</label>
                   <Input
                     value={cfg.calling_hours_start}
                     onChange={(e) => setCfg({ ...cfg, calling_hours_start: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium">Calling Window End (IST)</label>
+                  <label className="mb-1 block text-xs font-medium">Calling Hours End (IST)</label>
                   <Input
                     value={cfg.calling_hours_end}
                     onChange={(e) => setCfg({ ...cfg, calling_hours_end: e.target.value })}
@@ -166,11 +189,11 @@ export default function VoiceAgentPage() {
                   checked={cfg.require_recording_consent}
                   onChange={(e) => setCfg({ ...cfg, require_recording_consent: e.target.checked })}
                 />
-                Require call recording &amp; AI disclosure consent
+                Announce call recording &amp; AI assistance at the start of each call
               </label>
               <Button type="submit" variant="primary" disabled={saving}>
                 <Save className="h-3.5 w-3.5" />
-                {saving ? "Saving..." : "Save Configuration"}
+                {saving ? "Saving..." : "Save Settings"}
               </Button>
             </form>
           )}
@@ -179,14 +202,14 @@ export default function VoiceAgentPage() {
         <Card>
             <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div>
-                <h3 className="text-sm font-semibold">Live Conversation Sandbox</h3>
-                <p className="text-xs text-[var(--ink-muted)]">Test intent routing and live store lookups</p>
+                <h3 className="text-sm font-semibold">Test Assistant Replies</h3>
+                <p className="text-xs text-[var(--ink-muted)]">Preview how your assistant answers using real store records</p>
               </div>
-              <Badge tone="neutral">Live Routing</Badge>
+              <Badge tone="neutral">Live Store Data</Badge>
             </div>
           <form onSubmit={handleSimulate} className="space-y-3">
             <Input
-              placeholder="Caller Phone (+919876543210)"
+              placeholder="Customer Phone (+919876543210)"
               value={simPhone}
               onChange={(e) => setSimPhone(e.target.value)}
               className="font-mono text-xs"
@@ -200,22 +223,22 @@ export default function VoiceAgentPage() {
             />
             <Button type="submit" variant="default" disabled={simBusy}>
               <Play className="h-3.5 w-3.5" />
-              {simBusy ? "Running turn..." : "Run agent turn"}
+              {simBusy ? "Testing reply..." : "Test Customer Question"}
             </Button>
           </form>
 
           {simReply && (
             <div className="mt-4 space-y-3 rounded-md border border-[var(--border)] bg-[var(--bg)] p-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="blue">{simReply.agent}</Badge>
-                <Badge tone="neutral">{simReply.intent}</Badge>
-                {simReply.requires_human_approval && <Badge tone="amber">Manager Approval</Badge>}
-                {simReply.handoff_required && <Badge tone="red">Handoff</Badge>}
+                <Badge tone="blue">{formatSpecialistLabel(simReply.agent)}</Badge>
+                <Badge tone="neutral">{formatIntentLabel(simReply.intent)}</Badge>
+                {simReply.requires_human_approval && <Badge tone="amber">Manager Approval Needed</Badge>}
+                {simReply.handoff_required && <Badge tone="red">Transferred to Team</Badge>}
               </div>
               <p className="text-xs leading-relaxed text-[var(--ink)]">{simReply.reply}</p>
               {simReply.tool_results.length > 0 && (
-                <div className="border-t border-[var(--border)] pt-2 font-mono text-[11px] text-[var(--ink-muted)]">
-                  <span className="text-[var(--ink)]">Tool trace:</span>{" "}
+                <div className="border-t border-[var(--border)] pt-2 text-[11px] text-[var(--ink-muted)]">
+                  <span className="font-medium text-[var(--ink)]">Store records checked:</span>{" "}
                   {simReply.tool_results.join(" | ")}
                 </div>
               )}

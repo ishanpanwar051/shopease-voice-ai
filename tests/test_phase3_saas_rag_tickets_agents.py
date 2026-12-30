@@ -188,3 +188,116 @@ async def test_phase3_seven_agents_and_five_scenarios():
         )
         assert s5.agent_name == "delivery_agent"
         assert any("TKT-" in t for t in s5.tool_results)
+
+
+@pytest.mark.asyncio
+async def test_phase4c_hybrid_bm25_rrf_rerank_and_multilingual_rag(client):
+    """Verify Phase 4C hybrid BM25+RRF+rerank, bilingual Hindi/Hinglish recall, UUIDv5 Qdrant IDs, mocked Gemini embed, and delete cleanup."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from app.config import get_settings
+    from app.services import rag_service
+
+    hdr = await _signup_headers(client, "rag-phase4c-store", "rag_4c_owner")
+
+    # 1. Ingest diverse policy documents including exact SKU / SLA facts
+    await client.post(
+        "/api/knowledge",
+        headers=hdr,
+        json={
+            "title": "Return and Refund Policy",
+            "doc_type": "policy",
+            "content_text": (
+                "Customers can return eligible items within 7 days of delivery. "
+                "Refund money is credited within 5 business days after quality check."
+            ),
+        },
+    )
+    await client.post(
+        "/api/knowledge",
+        headers=hdr,
+        json={
+            "title": "Courier Delay and Tracking FAQ",
+            "doc_type": "shipping",
+            "content_text": (
+                "Courier dispatch happens within 24 hours. If shipment tracking shows delay "
+                "exceeding 48 hours due to weather, a priority ticket is escalated automatically."
+            ),
+        },
+    )
+    warranty_doc = await client.post(
+        "/api/knowledge",
+        headers=hdr,
+        json={
+            "title": "SonicPods Replacement Warranty",
+            "doc_type": "warranty",
+            "content_text": (
+                "Model SKU-7749 SonicPods carry a 12 month brand replacement warranty for hardware defects."
+            ),
+        },
+    )
+    assert warranty_doc.status_code == 201
+    warranty_id = warranty_doc.json()["id"]
+
+    # 2. Hinglish query should rank Return and Refund Policy #1 via bilingual concept tokens
+    hinglish_res = await client.post(
+        "/api/knowledge/search",
+        headers=hdr,
+        json={"query": "paise wapas kitne din me aate hai", "top_k": 3},
+    )
+    assert hinglish_res.status_code == 200
+    h_data = hinglish_res.json()
+    assert h_data["backend"] == "hybrid-bm25-rrf-rerank"
+    assert h_data["reranked"] is True
+    assert h_data["hits"]
+    assert "Refund" in h_data["hits"][0]["title"]
+    assert "bm25_score" in h_data["hits"][0] and "rerank_score" in h_data["hits"][0]
+
+    # 3. Devanagari Hindi query should match Courier Delay FAQ via Unicode + bilingual tokens
+    hindi_res = await client.post(
+        "/api/knowledge/search",
+        headers=hdr,
+        json={"query": "डिलीवरी में देरी क्यों है", "top_k": 3},
+    )
+    assert hindi_res.status_code == 200
+    hi_hits = hindi_res.json()["hits"]
+    assert hi_hits
+    assert "Courier" in hi_hits[0]["title"] or "Delay" in hi_hits[0]["title"]
+
+    # 4. Exact SKU rerank test should boost SonicPods Warranty #1
+    sku_res = await client.post(
+        "/api/knowledge/search",
+        headers=hdr,
+        json={"query": "SKU-7749 hardware warranty", "top_k": 3},
+    )
+    assert sku_res.status_code == 200
+    assert sku_res.json()["hits"][0]["doc_id"] == warranty_id
+
+    # 5. Deterministic UUIDv5 prevents >1000-chunk Qdrant ID collisions
+    id_a = rag_service._point_uuid("tenant-x", 1, 1005)
+    id_b = rag_service._point_uuid("tenant-x", 2, 5)
+    assert id_a != id_b and id_a == rag_service._point_uuid("tenant-x", 1, 1005)
+
+    # 6. Mock Gemini text-embedding-004 adapter path
+    settings = get_settings()
+    orig_key = settings.gemini_api_key
+    settings.gemini_api_key = "fake-gemini-key"
+    try:
+        mock_resp = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: {"embeddings": [{"values": [0.5, 0.25, 0.1]}, {"values": [0.4, 0.2, 0.1]}]},
+        )
+        with patch("app.services.rag_service.httpx.AsyncClient.post", AsyncMock(return_value=mock_resp)):
+            vecs, provider = await rag_service.embed_texts(["refund policy", "paise wapas"])
+        assert provider.startswith("gemini:")
+        assert len(vecs) == 2 and len(vecs[0]) == 3
+    finally:
+        settings.gemini_api_key = orig_key
+
+    # 7. Deleting KB doc invokes vector cleanup cleanly
+    with patch("app.services.rag_service.delete_knowledge_vectors", AsyncMock(return_value=True)) as del_mock:
+        del_res = await client.delete(f"/api/knowledge/{warranty_id}", headers=hdr)
+    assert del_res.status_code == 200
+    del_mock.assert_awaited_once()
+

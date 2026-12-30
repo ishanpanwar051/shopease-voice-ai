@@ -6,6 +6,7 @@ import { Plus, Search, Star } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { toFriendlyError } from "@/lib/format";
 
 interface ProductRow {
   id: number;
@@ -46,7 +47,7 @@ export default function ProductsPage() {
       const data = await apiRequest<ProductRow[]>(`/api/products?${params.toString()}`);
       setProducts(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load products.");
+      setError(toFriendlyError(err, "We couldn't load your products. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -79,7 +80,7 @@ export default function ProductsPage() {
       setShowCreate(false);
       await loadProducts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add product.");
+      setError(toFriendlyError(err, "We couldn't add this product. Please check the details."));
     } finally {
       setSaving(false);
     }
@@ -87,15 +88,15 @@ export default function ProductsPage() {
 
   return (
     <SaaSShell
-      title="Products & Quality Reviews"
-      subtitle="Catalog specs, return windows, warranty terms, and verified review summaries used by AI agents."
+      title="Products & Reviews"
+      subtitle="Product details, return windows, warranty coverage, and verified customer reviews."
     >
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-[240px] max-w-md flex-1">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
           <Input
             className="pl-9"
-            placeholder="Search products by SKU, title, or category..."
+            placeholder="Search products by name, code, or category..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -114,9 +115,9 @@ export default function ProductsPage() {
 
       {showCreate && (
         <Card className="mb-5">
-          <h3 className="mb-3 text-base font-semibold">Add Catalog SKU</h3>
+          <h3 className="mb-3 text-base font-semibold">Add Product</h3>
           <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-3">
-            <Input required placeholder="SKU (e.g. SKU-PRO-09)" value={sku} onChange={(e) => setSku(e.target.value)} />
+            <Input required placeholder="Product Code / SKU (e.g. SHP-109)" value={sku} onChange={(e) => setSku(e.target.value)} />
             <Input required placeholder="Product Name" value={name} onChange={(e) => setName(e.target.value)} />
             <Input required placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
             <Input
@@ -153,7 +154,7 @@ export default function ProductsPage() {
       {loading ? (
         <Card className="py-12 text-center text-sm text-[var(--ink-muted)]">Loading product catalog...</Card>
       ) : products.length === 0 ? (
-        <EmptyState title="No products found" description="Add your first SKU to populate the catalog." />
+        <EmptyState title="No products found" description="Add your first product to populate the store catalog." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {products.map((p) => (
@@ -182,7 +183,7 @@ export default function ProductsPage() {
                 </div>
                 <Link href={`/products/${p.id}`}>
                   <Button variant="outline" className="px-3 py-1 text-xs">
-                    Specs & Reviews
+                    Details &amp; Reviews
                   </Button>
                 </Link>
               </div>

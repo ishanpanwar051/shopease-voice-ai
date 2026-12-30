@@ -7,10 +7,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db.database import get_db
+from app.db.database import get_db, get_read_db
 from app.db.models import Customer, Order, Product, Shipment
 from app.services import business_service
-from app.services.auth_service import TenantContext, get_current_tenant_context
+from app.services.auth_service import (
+    TenantContext,
+    get_current_tenant_context,
+    get_read_tenant_context,
+    require_permissions,
+)
 
 router = APIRouter(tags=["CRM & E-Commerce"])
 
@@ -95,8 +100,8 @@ async def list_customers(
     q: str = Query(default=""),
     language: str = Query(default=""),
     opt_out: bool | None = Query(default=None),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List and filter tenant-scoped ShopEase CRM customers."""
     customers = await business_service.search_customers(
@@ -121,7 +126,7 @@ async def list_customers(
 @router.post("/customers", status_code=201)
 async def create_customer(
     payload: CreateCustomerRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("crm:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Create a new CRM customer inside the caller's tenant."""
@@ -152,8 +157,8 @@ async def create_customer(
 @router.get("/customers/{customer_id}")
 async def get_customer_detail(
     customer_id: int,
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Fetch complete CRM history (orders, calls, tickets, refunds) for a customer."""
     detail = await business_service.get_customer_detail(
@@ -168,8 +173,8 @@ async def get_customer_detail(
 async def list_orders(
     q: str = Query(default=""),
     status: str = Query(default=""),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List tenant-scoped orders with customer & shipment summary."""
     stmt = (
@@ -217,7 +222,7 @@ async def list_orders(
 @router.post("/orders", status_code=201)
 async def create_order(
     payload: CreateOrderRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Create a real order with line item and courier shipment record."""
@@ -241,8 +246,8 @@ async def create_order(
 @router.get("/orders/{order_number}")
 async def get_order_detail(
     order_number: str,
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Return complete tenant-scoped Order details, items, customer, and shipment tracking."""
     order = await business_service.get_order_by_number(db, order_number, tenant_id=ctx.tenant_id)
@@ -302,8 +307,8 @@ async def get_order_detail(
 async def list_shipments(
     delayed_only: bool = Query(default=False),
     status: str = Query(default=""),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List tenant-scoped shipments for delivery & delay monitoring."""
     shipments = await business_service.list_shipments(
@@ -315,8 +320,8 @@ async def list_shipments(
 @router.get("/shipments/{tracking_or_order}")
 async def get_shipment(
     tracking_or_order: str,
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Fetch verified courier tracking snapshot by tracking or order number."""
     shipment = await business_service.get_shipment_by_tracking(
@@ -333,7 +338,7 @@ async def get_shipment(
 @router.post("/shipments/{order_number}/expedite")
 async def request_expedited_delivery(
     order_number: str,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Request faster delivery ONLY if courier/merchant confirms expedited_available."""
@@ -355,8 +360,8 @@ async def request_expedited_delivery(
 async def list_products(
     q: str = Query(default=""),
     category: str = Query(default=""),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List and search tenant-scoped product catalog with ratings & warranty info."""
     products = await business_service.search_products(db, q, tenant_id=ctx.tenant_id)
@@ -384,7 +389,7 @@ async def list_products(
 @router.post("/products", status_code=201)
 async def create_product(
     payload: CreateProductRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Create a product SKU in the tenant store."""
@@ -410,8 +415,8 @@ async def create_product(
 @router.get("/products/{product_id}")
 async def get_product_detail(
     product_id: int,
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict[str, object]:
     """Return product specifications, warranty, return window, and verified customer reviews."""
     res = await db.execute(
@@ -459,7 +464,7 @@ async def get_product_detail(
 async def add_product_review(
     product_id: int,
     payload: CreateReviewRequest,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Attach a customer review and update rating statistics."""
@@ -482,8 +487,8 @@ async def add_product_review(
 @router.get("/returns")
 async def list_returns(
     status: str = Query(default=""),
-    ctx: TenantContext = Depends(get_current_tenant_context),
-    db: AsyncSession = Depends(get_db),
+    ctx: TenantContext = Depends(get_read_tenant_context),
+    db: AsyncSession = Depends(get_read_db),
 ) -> list[dict[str, object]]:
     """List tenant-scoped return requests and eligibility statuses."""
     return await business_service.list_returns(db, tenant_id=ctx.tenant_id, status=status)
@@ -492,7 +497,7 @@ async def list_returns(
 @router.post("/returns", status_code=201)
 async def create_return(
     payload: CreateReturnRequestPayload,
-    ctx: TenantContext = Depends(get_current_tenant_context),
+    ctx: TenantContext = Depends(require_permissions("orders:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Validate order eligibility and create an authorized return + refund workflow."""

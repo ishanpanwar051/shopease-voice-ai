@@ -7,6 +7,7 @@ import { ArrowLeft, Send } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatCategoryLabel, formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface TicketDetail {
   id: number;
@@ -44,7 +45,7 @@ export default function TicketDetailPage() {
       const data = await apiRequest<TicketDetail>(`/api/tickets/${params.id}`);
       setTicket(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load ticket.");
+      setError(toFriendlyError(err, "We couldn't load this ticket conversation."));
     } finally {
       setLoading(false);
     }
@@ -67,7 +68,7 @@ export default function TicketDetailPage() {
       setReplyText("");
       await loadTicket();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to post reply.");
+      setError(toFriendlyError(err, "We couldn't send this reply. Please try again."));
     } finally {
       setSending(false);
     }
@@ -81,14 +82,14 @@ export default function TicketDetailPage() {
       });
       await loadTicket();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update status.");
+      setError(toFriendlyError(err, "We couldn't update the ticket status."));
     }
   }
 
   return (
     <SaaSShell
-      title={ticket ? ticket.ticket_number : "Ticket Thread"}
-      subtitle={ticket ? ticket.subject : "Conversation timeline & resolution controls"}
+      title={ticket ? ticket.ticket_number : "Support Ticket"}
+      subtitle={ticket ? ticket.subject : "Conversation timeline & updates"}
     >
       <div className="mb-4 flex items-center justify-between gap-3">
         <Link href="/tickets">
@@ -110,7 +111,7 @@ export default function TicketDetailPage() {
               <option value="resolved">Resolved</option>
               <option value="closed">Closed</option>
             </select>
-            <Badge tone={ticket.status === "resolved" ? "green" : "blue"}>{ticket.status}</Badge>
+            <Badge tone={ticket.status === "resolved" ? "green" : "blue"}>{formatStatusLabel(ticket.status)}</Badge>
           </div>
         )}
       </div>
@@ -137,7 +138,7 @@ export default function TicketDetailPage() {
             <div>
               <p className="text-xs text-[var(--ink-muted)]">Category & Priority</p>
               <p className="font-medium">
-                {ticket.category} · {ticket.priority}
+                {formatCategoryLabel(ticket.category)} · {formatStatusLabel(ticket.priority)}
               </p>
             </div>
             {ticket.order_number && (
@@ -164,7 +165,7 @@ export default function TicketDetailPage() {
                 >
                   <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
                     <span className="font-semibold text-[var(--ink)]">
-                      {m.sender_name} ({m.sender_type})
+                      {m.sender_name} ({m.sender_type === "agent" ? "Team" : m.sender_type === "ai" ? "Assistant" : "Customer"})
                     </span>
                     <div className="flex items-center gap-2">
                       {m.is_internal_note && <Badge tone="amber">Internal Note</Badge>}

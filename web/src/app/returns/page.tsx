@@ -6,6 +6,7 @@ import { RotateCcw } from "lucide-react";
 import { SaaSShell } from "@/components/SaaSShell";
 import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 import { apiRequest } from "@/lib/api";
+import { formatStatusLabel, toFriendlyError } from "@/lib/format";
 
 interface ReturnRow {
   id: number;
@@ -56,7 +57,7 @@ export default function ReturnsPage() {
       setReturns(retData);
       setRefunds(refData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load returns & refunds.");
+      setError(toFriendlyError(err, "We couldn't load returns and refunds right now."));
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export default function ReturnsPage() {
       setReason("");
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Return validation failed.");
+      setError(toFriendlyError(err, "We couldn't start this return request. Please check the order number."));
     } finally {
       setSubmitting(false);
     }
@@ -98,14 +99,14 @@ export default function ReturnsPage() {
       setNotice(res.message);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Refund decision failed.");
+      setError(toFriendlyError(err, "We couldn't save the refund decision."));
     }
   }
 
   return (
     <SaaSShell
       title="Returns & Refunds"
-      subtitle="Policy-checked return initiation and Human-in-the-Loop high-value refund approvals."
+      subtitle="Verify return eligibility and approve or decline high-value refund requests."
     >
       {notice && (
         <Card className="mb-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
@@ -121,7 +122,7 @@ export default function ReturnsPage() {
       <Card className="mb-6">
         <div className="mb-3 flex items-center gap-2">
           <RotateCcw className="h-4 w-4 text-[var(--accent)]" />
-          <h3 className="text-base font-semibold">Validate Eligibility & Create Return</h3>
+          <h3 className="text-base font-semibold">Start Return or Refund Request</h3>
         </div>
         <form onSubmit={handleCreateReturn} className="grid gap-3 md:grid-cols-4">
           <Input
@@ -139,7 +140,7 @@ export default function ReturnsPage() {
             />
           </div>
           <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting ? "Validating..." : "Check & Initiate"}
+            {submitting ? "Checking..." : "Check & Submit"}
           </Button>
         </form>
       </Card>
@@ -172,7 +173,7 @@ export default function ReturnsPage() {
                               : "amber"
                         }
                       >
-                        {r.status}
+                        {formatStatusLabel(r.status)}
                       </Badge>
                     </div>
                     <p className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -205,14 +206,14 @@ export default function ReturnsPage() {
           <Card>
             <h3 className="mb-3 text-base font-semibold">Return Requests ({returns.length})</h3>
             {returns.length === 0 ? (
-              <EmptyState title="No returns initiated" description="Use the form above or test via voice simulator." />
+              <EmptyState title="No returns requested" description="Return requests submitted here or during customer calls appear automatically." />
             ) : (
               <div className="space-y-3">
                 {returns.map((ret) => (
                   <div key={ret.id} className="rounded-md border border-[var(--border)] p-4 ">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold">{ret.order_number}</span>
-                      <Badge tone={ret.status === "approved" ? "green" : "amber"}>{ret.status}</Badge>
+                      <Badge tone={ret.status === "approved" ? "green" : "amber"}>{formatStatusLabel(ret.status)}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-[var(--ink-muted)]">
                       {ret.customer_name} · {ret.reason}

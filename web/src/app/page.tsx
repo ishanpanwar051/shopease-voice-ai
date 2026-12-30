@@ -164,7 +164,7 @@ export default function LandingPage() {
                 <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> 24/7 instant pickup
               </span>
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Grounded in store data
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Verified store answers
               </span>
               <span className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" /> Built-in manager approvals
@@ -216,7 +216,7 @@ export default function LandingPage() {
                 </div>
 
                 <div>
-                  <div className="text-xs font-medium text-[var(--ink-muted)]">Store Lookup</div>
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">Checking Store Records</div>
                   <div className="mt-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
                     <div className="font-semibold text-[var(--accent)]">{activeDemo.actionTitle}</div>
                     <div className="mt-0.5 text-[var(--ink-muted)]">{activeDemo.actionDetail}</div>
@@ -250,7 +250,7 @@ export default function LandingPage() {
           <div className="max-w-xl">
             <h2 className="text-lg font-semibold tracking-tight">Launch your store voice desk in minutes</h2>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              No script trees or manual call routing required. Connect your store policies and go live.
+              No complex phone trees or manual call routing required. Connect your store policies and go live.
             </p>
           </div>
           <div className="mt-6 grid gap-6 md:grid-cols-3">
